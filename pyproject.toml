@@ -36,8 +36,8 @@ select = ["ALL"]
 ignore = [
   "missing-trailing-comma", # フォーマッタと衝突する
   "missing-copyright-notice", # ファイルごとの著作権表示は置かない
-  "incorrect-blank-line-before-class",   # D211 と衝突する
-  "multi-line-summary-second-line",   # D212 と衝突する
+  "incorrect-blank-line-before-class-docstring",   # D211 と衝突する
+  "multiline-docstring-summary-on-first-line",   # D212 と衝突する
   # docstring は必須にしない。必須にすると、名前を言い換えただけの docstring が増える。
   "undocumented-public-module",
   "undocumented-public-class",
@@ -59,7 +59,7 @@ ignore = [
   "implicit-namespace-package",
   "magic-value-comparison", # テストの期待値はそのまま書く
   "assert", # pytest の assert
-  "no-self-use", # pytest のテストクラスはテストをまとめるだけで self を使わない
+  "unused-self", # pytest のテストクラスはテストをまとめるだけで self を使わない
 ]
 
 [tool.ruff.lint.isort]
