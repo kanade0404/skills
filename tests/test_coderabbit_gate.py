@@ -62,7 +62,7 @@ def review(
     return {**comment(db_id, body, author, typename), "commit": {"oid": commit}}
 
 
-def thread(  # ruff: ignore[too-many-arguments] - スレッドの形を組み立てるテストの部品
+def thread(  # ruff: ignore[too-many-parameters] - スレッドの形を組み立てるテストの部品
     thread_id: str,
     *,
     resolved: bool = False,
@@ -85,7 +85,7 @@ def thread(  # ruff: ignore[too-many-arguments] - スレッドの形を組み立
     }
 
 
-def check(  # ruff: ignore[too-many-arguments] - check run の形を組み立てるテストの部品
+def check(  # ruff: ignore[too-many-parameters] - check run の形を組み立てるテストの部品
     name: str,
     *,
     status: str = "completed",
@@ -116,7 +116,7 @@ HEAD_REVIEW = review(1, "<!-- This is an auto-generated comment by CodeRabbit fo
 
 
 class FakeGitHub:
-    def __init__(  # ruff: ignore[too-many-arguments] - 偽の GitHub が返す接続ごとの中身
+    def __init__(  # ruff: ignore[too-many-parameters] - 偽の GitHub が返す接続ごとの中身
         self,
         *,
         pull_request: dict[str, object] | None = None,

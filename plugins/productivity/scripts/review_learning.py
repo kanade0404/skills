@@ -371,7 +371,7 @@ def reviewed(snapshot: gate.Snapshot, sha: str) -> bool:
     return bool(gate.head_evidence(snapshot, gate.coderabbit_reviews(snapshot), sha))
 
 
-def require(condition: bool, message: str) -> None:  # ruff: ignore[boolean-type-hint-positional-argument] - 入力の検査を短く書く
+def require(condition: bool, message: str) -> None:  # ruff: ignore[boolean-annotated-positional-parameter] - 入力の検査を短く書く
     if not condition:
         raise LearningError(message)
 
