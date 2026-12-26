@@ -7,8 +7,15 @@ description: PR のレビュー指摘（CodeRabbit、/code-review、/security-re
 
 同じ指摘を二度受けないために、指摘を種類ごとに数え、繰り返す種類を壊れない仕組みに移す。
 指示ファイルに書き足すだけでは、ほとんど守られない。足しても性能は大きく変わらず、費用が 20% 超増えたという報告がある（Gloaguen 2026）。
-そこで、書いた時点で落ちる仕組みを先に選び、文章は最後の手段にする。
-方法は pstack の `correct` に従う。上から順に、設計、型、修正方法を名指すリント、テスト、文書を試す。
+規則への移し方は、pstack の `correct` スキルが持つ。
+このスキルは、`correct` に無い記録と集計と、このリポジトリでの規則の置き場所を足す。
+昇格させる前に `<pstack>/skills/correct/SKILL.md` を Read する。
+
+`<pstack>` は、pstack プラグインのディレクトリを指す。
+Claude Code では、`claude plugin list --json` の出力のうち、`id` が `pstack@` で始まり `enabled` が `true` の項目の `installPath` を使う。
+pstack のスキルの多くは Skill ツールで呼べないので、ファイルを Read して従う。
+Cursor の名前の読み替えは `<pstack>/docs/harness/claude-code.md` にあり、セッションで 1 回読む。
+pstack が見つからなければ、入っていないことを利用者に伝える。
 
 記録と集計は productivity プラグインの `scripts/review_learning.py` が受け持つ。
 `gh` にログインし、Python 3.9 以上で、リポジトリのルートから実行する。
@@ -78,19 +85,17 @@ python3 <productivity>/scripts/review_learning.py report
 2 件に満たなくても、認可の迂回や秘密の漏れのように重いものは昇格させてよい。
 そのときは、重さで判断した理由を規則の `reason` に書く。
 
-種類ごとに、次の順で、効く中でいちばん上の段を選ぶ。
+種類ごとに、`correct` の「Fix each class at the highest level that works」に従って、強制する段を選ぶ。
 選んだ段と、上の段を使わなかった理由を `reason` に書く。
+このリポジトリでは、次の 2 つに決まった置き場所がある。
 
-1. 設計。状態の持ち主を 1 つにし、やり方を 1 つにして、間違った書き方ができないようにする。
-2. 型。間違った状態を型で書けなくする。
-3. ast-grep の規則。構文で見分けられるなら、`harness/ast-grep/review-rules/<id>.yml` に書く。`message` には、何をどう直すかを書く。`harness/ast-grep/review-rule-tests/<id>-test.yml` に、過去の実際の悪い例を `invalid` に、直したあとを `valid` に入れる。過去のコミットのファイルに `ast-grep scan` をかけて落ちることと、今のリポジトリで誤検知が 0 件であることを確かめる。
-4. テスト。振る舞いで確かめられるなら、テストを足す。
-5. CodeRabbit への指示。判断が要り、CodeRabbit が見逃した種類は、`path_instructions`（パスを絞った指示）か、`custom_checks`（merge 前の検査）にする。
-6. 文書。どれも使えない判断だけを書く。
+- リントは ast-grep の規則にし、`harness/ast-grep/review-rules/<id>.yml` に書く。`message` には、何をどう直すかを書く。`harness/ast-grep/review-rule-tests/<id>-test.yml` に、過去の実際の悪い例を `invalid` に、直したあとを `valid` に入れる。過去のコミットのファイルに `ast-grep scan` をかけて落ちることと、今のリポジトリで誤検知が 0 件であることを確かめる。
+- CodeRabbit への指示は、`correct` の段ではテストと文書のあいだに置く。判断が要り、CodeRabbit が見逃した種類を、`path_instructions`（パスを絞った指示）か、`custom_checks`（merge 前の検査）にする。
 
 どの段でも、`harness/review-rules.json` の `rules` に 1 件足す。
 `evidence` には、記録の id、PR、コミットの SHA、fixture のパスを書く。
 足したら `sync` で `.coderabbit.yaml` と対応表を書き直す。
+`correct` が求める規則の表はこの対応表（`harness/review-rules.md`）が兼ねるので、指示ファイルには書かない。
 
 ```
 python3 <productivity>/scripts/review_learning.py sync

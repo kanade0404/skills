@@ -2,6 +2,14 @@
 
 エージェント向けのプラグインとスキルを置くリポジトリ。Claude Code と Codex にはプラグインとして、その他のエージェントにはスキルとして入れる。
 
+## pstack を前提にする
+
+ここのプラグインは、[pstack](https://github.com/cursor/plugins/tree/main/pstack)が一緒に入っていることを前提にする。pstack にある手順は持たず、pstack に足りない部分だけを置く。先に pstack を入れるか、claude.ai のアカウントで有効にしておく。
+
+`plugin.json` の `dependencies` には書いていない。書くと、アカウントの同期だけで pstack が入る環境では、`productivity` が読み込まれなくなるからだ（Claude Code 2.1.358 で確認）。
+
+pstack のスキルの多くは `disable-model-invocation` を指定していて、Skill ツールでは呼べない。ここのスキルから使うときは、pstack の `SKILL.md` やプレイブックを Read するように書く。pstack の場所は、入れ方で変わる。スキルには ID やバージョンを書かず、`claude plugin list --json` の `installPath` から求めるように書く。
+
 ## ja-writing
 
 日本語の文章を検査、推敲するプラグイン。次の 2 つのスキルとフックを含む。
@@ -75,14 +83,11 @@ Claude Code と Codex では、次のフックが動く。括弧の中は Claude
 
 作業を進めるためのスキルをまとめたプラグイン。
 
-- `handoff`: 今の会話を、次のエージェントが引き継ぐための文書にまとめる（[mattpocock/skills](https://github.com/mattpocock/skills/tree/main/skills/productivity/handoff)の写し）。Claude Code では `/productivity:handoff [次のセッションでやること]` で呼ぶ
-- `subagent-judgment`: サブエージェントに任せるかを判断する条件と、任せるときの指示の書き方を定める。Anthropic の記事「[Building agents: When to fold subagents into your main agent loop](https://claude.com/resources/articles/building-agents-when-to-fold-subagents-into-your-main-agent-loop)」の要点に、このリポジトリの例外を加えた
-- `coderabbit-review-gate`: PR に push したあと、READY になるまで CodeRabbit の指摘に対応する。判定は `scripts/coderabbit_gate.py` が受け持つ。CodeRabbit のレビューが head に届いたか、未解決のスレッドとレビュー本文にだけある指摘が残っていないか、CI が通ったかを見る。判定スクリプトは `gh` と Python 3.9 以上で動く
-- `review-learning`: レビューの指摘を `harness/review-learnings.jsonl` に追記して、種類ごとに数える。2 回起きた種類と CodeRabbit が見逃した種類は、ast-grep の規則や CodeRabbit の `path_instructions` に昇格させる。集計は `scripts/review_learning.py` が受け持つ。規則と強制する仕組みの対応表は `harness/review-rules.md` にある
+- `handoff`: 今の会話を、次のエージェントが引き継ぐための文書にまとめる（[mattpocock/skills](https://github.com/mattpocock/skills/tree/main/skills/productivity/handoff)の写し）。Claude Code では `/productivity:handoff [次のセッションでやること]` で呼ぶ。pstack の Pause safely は実行中の作業をコミットして止め、Session pickup はその記録から再開する。`handoff` は、コミットせずに文書だけを作りたいときに使う
+- `coderabbit-review-gate`: PR に push したあと、READY になるまで CodeRabbit の指摘に対応する。CI とスレッドの一般的な扱いは pstack の Babysit に従い、CodeRabbit 固有の部分を足す。Babysit が報告して止まる conflict は、base ブランチを merge で取り込んで解消する。判定は `scripts/coderabbit_gate.py` が受け持つ。CodeRabbit のレビューが head に届いたか、未解決のスレッドとレビュー本文にだけある指摘が残っていないか、CI が通ったかを見る。判定スクリプトは `gh` と Python 3.9 以上で動く
+- `review-learning`: レビューの指摘を `harness/review-learnings.jsonl` に追記して、種類ごとに数える。2 回起きた種類と CodeRabbit が見逃した種類は、ast-grep の規則や CodeRabbit の `path_instructions` に昇格させる。どの仕組みで強制するかは pstack の `correct` に従う。集計は `scripts/review_learning.py` が受け持つ。規則と強制する仕組みの対応表は `harness/review-rules.md` にある
 
 入れ方は ja-writing と同じで、プラグイン名を `productivity` にする。
-
-Claude Code では、フックが `subagent-judgment` の条件を文脈に入れる。セッションの開始時（startup・resume・clear・compact のどれでも）に SessionStart のフックが短い注意を入れ、これが最初の Agent 呼び出しをカバーする。PreToolUse のフックの文脈は呼び出しの結果と一緒に届くので、2 回目以降の Agent 呼び出しを受け持つ。どちらも呼び出しは止めない。切り替えは `SUBAGENT_JUDGMENT_REMINDER`（プラグイン設定の `subagent_reminder`）で、`0`・`false`・`no`・`off` のどれかにすると入れない。フックは ja-writing と同じく `python3` コマンドで動くので、Python 3.9 以上を `python3` の名前で呼べるようにしておく。
 
 ## 上流から写したスキル
 

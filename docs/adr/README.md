@@ -12,4 +12,5 @@
 
 | ADR | 題名 | 状態 |
 | --- | --- | --- |
-| [2026-11-03-product-harness-phase0.md](2026-11-03-product-harness-phase0.md) | プロダクトハーネスの Phase 0 | 承認 |
+| [2026-11-03-product-harness-phase0.md](2026-11-03-product-harness-phase0.md) | プロダクトハーネスの Phase 0 | 承認（決定 7 だけは、次の行の ADR で置き換えを提案） |
+| [2026-12-26-delegate-with-pstack.md](2026-12-26-delegate-with-pstack.md) | サブエージェントの方針を pstack に合わせる | 提案 |
