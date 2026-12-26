@@ -10,7 +10,7 @@ import pytest
 import pre_pr
 from pr_submission import BODY, TITLE, Submission, from_command
 from protocol import as_object, integer, objects, parse_object, string
-from support import CLEAN, is_running, set_stdin, write_executable
+from support import CLEAN, MIXED_LIST, PLAIN, POLITE, is_running, set_stdin, write_executable
 from textlint_runner import SKILL_ROOT, Message
 
 if TYPE_CHECKING:
@@ -140,6 +140,13 @@ class TestRun:
 
     def test_clean(self, env: dict[str, str]) -> None:
         assert not pre_pr.run(bash(f"gh pr create -t '設定を直す' -b '{CLEAN}'"), env)
+
+    def test_list_style(self, env: dict[str, str]) -> None:
+        for body in (POLITE, PLAIN):
+            assert not pre_pr.run(bash(f"gh pr create -t x -b '{body}'"), env)
+        decision, reason = decide(bash(f"gh pr create -t x -b '{MIXED_LIST}'"), env)
+        assert decision == "deny"
+        assert "[ja-technical-writing/no-mix-dearu-desumasu] 箇条書き: " in reason
 
     def test_denies_then_passes_the_same_text(self, tmp_path: Path, env: dict[str, str]) -> None:
         decision, reason = decide(bash(f"gh pr create -t '{BAD}' -b '{BAD}'"), env)

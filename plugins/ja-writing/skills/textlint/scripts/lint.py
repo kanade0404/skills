@@ -5,7 +5,8 @@
 - 引数だけ: 検査して指摘を表示する
 - --fix: 自動で直せる指摘を直してファイルに書き戻し、残った指摘を表示する
 - --fix --dry-run: 書き戻さずに差分を表示する
-- --pr: PR の題名か本文として検査する。config/pr-words.yml の使わない言葉も指摘し、フックが数えない指摘は出さない
+- --pr: PR の題名か本文として検査する。config/pr-words.yml の使わない言葉も指摘し、フックが数えない指摘は出さない。
+  文体は混在だけを見る
 
 error の指摘が残れば終了コード 1 を返す。
 """
@@ -31,6 +32,7 @@ from textlint_runner import (
     TextlintError,
     choose_file_config,
     display_path,
+    for_pull_request,
     lint_documents,
 )
 
@@ -112,7 +114,8 @@ def run(args: Sequence[str], env: Mapping[str, str], cwd: Path) -> Literal[0, 1,
         return 2
     readable = [document for document in documents if document is not None]
     try:
-        report = lint_documents(readable, config=choose_file_config(cwd, env), env=env, fix=fix)
+        config = choose_file_config(cwd, env)
+        report = lint_documents(readable, config=for_pull_request(config) if pr else config, env=env, fix=fix)
         if pr:
             report = _as_pull_request(report, readable, env)
     except (TextlintError, OSError) as error:

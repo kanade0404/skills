@@ -15,7 +15,15 @@ from post_edit import KANA, REPORTED_SEVERITIES
 from pr_submission import BODY, TITLE, Submission, find_submissions
 from pr_words import HOW_TO_FIX, find_words, in_bot_section, text_before, unify_line_breaks
 from protocol import PreToolUseInput, PreToolUseOutput, parse_pre_tool_use
-from textlint_runner import SKILL_ROOT, Document, Message, TextlintError, choose_file_config, lint_documents
+from textlint_runner import (
+    SKILL_ROOT,
+    Document,
+    Message,
+    TextlintError,
+    choose_file_config,
+    for_pull_request,
+    lint_documents,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -134,7 +142,8 @@ def find_messages(
     if not named:
         return []
     documents = [Document(f"{name}.md", text) for name, _side, text in named]
-    report = lint_documents(documents, config=choose_file_config(project_dir, env), env=env, deadline=deadline)
+    config = for_pull_request(choose_file_config(project_dir, env))
+    report = lint_documents(documents, config=config, env=env, deadline=deadline)
     return [
         _format(name, message)
         for (name, side, text), result in zip(named, report.results)

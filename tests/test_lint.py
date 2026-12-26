@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 import lint
-from support import AI_LIKE, CLEAN
+from support import AI_LIKE, CLEAN, MIXED_LIST, PLAIN, POLITE
 from textlint_runner import DocumentResult, Message, Report
 
 if TYPE_CHECKING:
@@ -99,6 +99,19 @@ class TestRun:
         assert capsys.readouterr().out.count("  error  ") == 4
         assert lint.run(["--pr", "a.md"], real_env, tmp_path) == 1
         assert [line.partition(" ")[0] for line in capsys.readouterr().out.splitlines()] == ["a.md:5:29"]
+
+    def test_pr_keeps_the_style(
+        self, tmp_path: Path, real_env: dict[str, str], capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        for name, text in (("a.md", POLITE), ("b.md", PLAIN), ("c.md", MIXED_LIST)):
+            _ = write(tmp_path, name, text)
+
+        def found(*args: str) -> list[str]:
+            assert lint.run([*args, "*.md"], real_env, tmp_path) == 1
+            return [line.partition(" ")[0] for line in capsys.readouterr().out.splitlines() if "  error  " in line]
+
+        assert found() == ["a.md:3:16", "b.md:1:9", "c.md:3:16"]
+        assert found("--pr") == ["c.md:4:10"]
 
     def test_fix_writes(self, tmp_path: Path, real_env: dict[str, str]) -> None:
         path = write(tmp_path, "a.md", FIXABLE)

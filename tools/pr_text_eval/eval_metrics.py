@@ -14,7 +14,7 @@ from pr_words import BOT_SECTION, find_words, unify_line_breaks
 from pre_pr import FOUND, NOT_CHECKED, UNREADABLE, UNREADABLE_DENIED, is_exempt
 from protocol import as_object, objects, parse_object, string
 from script_runs import SKILL_FILE, find_checkers
-from textlint_runner import FILE_CONFIG, Document, lint_documents, load_config
+from textlint_runner import FILE_CONFIG, Document, for_pull_request, lint_documents, load_config
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -161,7 +161,7 @@ def count_findings(title: str, body: str, env: Mapping[str, str]) -> dict[str, J
     if not sides:
         return counts
     documents = [Document(f"{side}.md", text) for side, text in sides]
-    report = lint_documents(documents, config=load_config(FILE_CONFIG), env=env)
+    report = lint_documents(documents, config=for_pull_request(load_config(FILE_CONFIG)), env=env)
     found = [
         (f"{side}:{message.line}:{message.column} [{message.rule_id}]", is_exempt(side, text, message))
         for (side, text), result in zip(sides, report.results)

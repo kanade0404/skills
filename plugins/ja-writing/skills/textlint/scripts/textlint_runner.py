@@ -10,7 +10,7 @@ import subprocess  # ruff: ignore[suspicious-subprocess-import] - bun を固定�
 import tempfile
 import time
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -43,6 +43,8 @@ _BUN_INSTALL = ("install", "--frozen-lockfile", "--production", "--ignore-script
 # bun はカレントディレクトリの bunfig.toml(preload など)と .env を読む。プロジェクトのコードや設定が混ざらないよう、
 # bun は自分で管理するディレクトリで起動し、.env も読ませない。
 _BUN_RUN = ("--no-env-file",)
+_TECHNICAL_WRITING = ("preset-ja-technical-writing", "textlint-rule-preset-ja-technical-writing")
+_MIXED_STYLE = "no-mix-dearu-desumasu"
 _EXPIRED = "制限時間のうちに検査が終わりませんでした"
 
 
@@ -197,6 +199,18 @@ def choose_file_config(project_dir: Path, env: Mapping[str, str]) -> Config:
             note = f"{bundled.source}({project_dir / name} は JSON でないため使っていません)"
             return Config(bundled.data, note)
     return bundled
+
+
+def for_pull_request(config: Config) -> Config:
+    """PR の検査に使う設定。本文、見出し、箇条書きのそれぞれの中で、文体の混在だけを指摘する."""
+    # プリセットの既定は、本文にですます調、箇条書きにである調を求める。PR では書き手が選んだ文体を残す。
+    # プロジェクトの設定がこのルールを指定していれば、それに従う。
+    rules = dict(as_object(config.data.get("rules")) or {})
+    for name in _TECHNICAL_WRITING:
+        setting = rules.get(name, False)
+        if setting is not False:
+            rules[name] = {_MIXED_STYLE: True, **(as_object(setting) or {})}
+    return replace(config, data={**config.data, "rules": rules})
 
 
 def display_path(file_path: str, base: Path) -> str:

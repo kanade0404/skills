@@ -9,6 +9,7 @@ import eval_metrics
 import pre_pr
 from eval_tasks import TASKS, Task
 from protocol import as_object
+from support import MIXED_LIST, PLAIN, POLITE
 
 if TYPE_CHECKING:
     from protocol import JsonObject
@@ -132,6 +133,13 @@ def test_count_findings(real_env: dict[str, str]) -> None:
         "words": 1,
         "messages": ["題名:1:4 [prh] 写し => 同梱・取り込み"],
     }
+
+
+def test_count_findings_keeps_the_style(real_env: dict[str, str]) -> None:
+    counts = [
+        eval_metrics.count_findings("設定を直す", body, real_env)["adjusted"] for body in (POLITE, PLAIN, MIXED_LIST)
+    ]
+    assert counts == [0, 0, 1]
 
 
 def test_protected_parts() -> None:
