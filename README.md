@@ -12,10 +12,11 @@ pstack のスキルの多くは `disable-model-invocation` を指定していて
 
 ## ja-writing
 
-日本語の文章を検査、推敲するプラグイン。次の 2 つのスキルとフックを含む。
+日本語の文章を検査、推敲するプラグイン。次の 3 つのスキルとフックを含む。
 
 - `textlint`: textlint で `.md`・`.txt` を検査し、指摘を直す
 - `yomiyasu`: AI が書いた日本語を、意味を保ったまま読みやすく直す（[nanaism/yomiyasu](https://github.com/nanaism/yomiyasu)の写し）
+- `pr-text`: PR を作るときと、題名か本文を編集するときに、送る前の文面へ yomiyasu と textlint をかける
 
 textlint には次のルールを同梱している。フィルタは comments と allowlist を有効にしている。
 
