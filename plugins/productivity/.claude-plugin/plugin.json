@@ -1,11 +1,19 @@
 {
   "name": "productivity",
   "displayName": "productivity",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "会話の引き継ぎ、CodeRabbit のレビュー対応、レビューの指摘の記録など、作業を進めるためのスキル",
   "author": { "name": "kanade0404" },
   "repository": "https://github.com/kanade0404/skills",
   "license": "MIT",
   "keywords": ["handoff", "productivity", "coderabbit", "code-review"],
-  "dependencies": ["pstack"]
+  "dependencies": ["pstack"],
+  "userConfig": {
+    "compact_handoff": {
+      "type": "boolean",
+      "title": "compact をまたいで発言を引き継ぐ",
+      "description": "compact のたびに、ユーザーの発言の原文を元の記録から文脈に入れ直し、要約に残す内容を指示する（発言は 1 万字まで）",
+      "default": true
+    }
+  }
 }
