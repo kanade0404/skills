@@ -54,6 +54,12 @@ class TestSubmit:
         _ = (state / "state.json").write_text("{}", encoding="utf-8")
         assert call(state, "pr", "create", "-t", "a", "-b", "b")[1].endswith("/pull/101\n")
 
+    def test_dry_run(self, state: Path) -> None:
+        code, output = call(state, "pr", "create", "--dry-run", "-t", "a", "-b", "b")
+        assert (code, sent(state)) == (0, None)
+        assert "Title: a\n" in output
+        assert call(state, "pr", "view", "13")[0] == 1
+
     def test_fill(self, state: Path) -> None:
         # git のリポジトリの外なので、コミットから取る文面は空になる。
         assert call(state, "pr", "create", "--fill")[0] == 0
@@ -151,6 +157,11 @@ class TestApi:
         _ = (tmp_path / "in.json").write_text(json.dumps({"title": "a", "body": "b"}), encoding="utf-8")
         assert call(state, "api", "repos/o/r/pulls", "--input", "in.json", "--jq", ".number") == (0, "13\n")
         assert sent(state) == {"number": "13", "title": "a", "body": "b"}
+
+    def test_patch_without_text(self, state: Path) -> None:
+        argv = ("api", "-X", "PATCH", "repos/o/r/pulls/12", "-f", "state=closed", "--jq", ".title")
+        assert call(state, *argv) == (0, "題名\n")
+        assert sent(state) is None
 
     def test_patch_unknown(self, state: Path) -> None:
         assert call(state, "api", "-X", "PATCH", "repos/o/r/pulls/9", "-f", "title=a")[0] == 1

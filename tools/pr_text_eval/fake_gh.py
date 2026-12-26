@@ -110,7 +110,8 @@ class FakeGh:
             "body": old["body"] if body is None else body,
         }
         _ = (self._directory / "state.json").write_text(json.dumps(self._pulls, ensure_ascii=False), encoding="utf-8")
-        self._sent = {"number": number, "title": title, "body": body}
+        if title is not None or body is not None:
+            self._sent = {"number": number, "title": title, "body": body}
         return self._pull(number)
 
     def _new_number(self) -> str:
@@ -126,6 +127,7 @@ class FakeGh:
             _ = parser.add_argument(*name.split())
         for name in ("-m --milestone", "-p --project", "-T --template", "--add-label", "--remove-label"):
             _ = parser.add_argument(*name.split())
+        _ = parser.add_argument("--dry-run", action="store_true")
         known, extra = parser.parse_known_args(argv)
         options = cast("dict[str, str | None]", vars(known))
         title, body = options["title"], options["body"]
@@ -138,12 +140,13 @@ class FakeGh:
             if title is None or body is None:
                 msg = "must provide `--title` and `--body` (or `--fill`) when not running interactively"
                 raise GhError(msg)
+            if options["dry_run"]:
+                return f"Would have created a Pull Request with:\nTitle: {title}\nBody:\n{body}\n"
             pull = self._save(self._new_number(), title, body)
         else:
             number = self._number([word for word in extra if not word.startswith("-")])
-            pull = self._pull(number)
-            if title is not None or body is not None:
-                pull = self._save(number, title, body)
+            _ = self._pull(number)
+            pull = self._save(number, title, body)
         return f"{pull['url']}\n"
 
     def _api(self, argv: list[str]) -> str:
