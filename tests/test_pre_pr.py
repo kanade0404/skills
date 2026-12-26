@@ -151,6 +151,22 @@ class TestRun:
         assert decide(bash("gh pr create -t x -b '定義の写しを置く。'", None), env)[0] == "deny"
         assert not pre_pr.run(bash("gh pr create -t '定義の同梱' -b '定義の同梱を置く。'"), env)
 
+    @pytest.mark.parametrize(
+        ("body", "message"),
+        [
+            ("通知の配線を足す。", "本文:1:4 [prh] 配線 => 設定・組み込み・接続"),
+            ("CI が緑になる。", "本文:1:5 [prh] 緑 => 成功・失敗"),
+        ],
+    )
+    def test_added_words_are_denied_on_resend(self, body: str, message: str, env: dict[str, str]) -> None:
+        for _attempt in range(2):
+            decision, reason = decide(bash(f"gh pr create -t x -b '{body}'"), env)
+            assert decision == "deny"
+            assert message in reason
+            assert "そのまま再送すれば通ります" not in reason
+        allowed = body.replace("配線", "設定").replace("緑", "成功")
+        assert not pre_pr.run(bash(f"gh pr create -t x -b '{allowed}'"), env)
+
     def test_word_is_denied_when_the_record_fails(self, tmp_path: Path, env: dict[str, str]) -> None:
         _ = (tmp_path / "file").write_text("", encoding="utf-8")
         broken = {**env, "XDG_CACHE_HOME": str(tmp_path / "file")}

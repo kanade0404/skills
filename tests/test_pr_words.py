@@ -96,6 +96,59 @@ def test_other_line_breaks(real_env: dict[str, str]) -> None:
     assert positions(BODY, "a\rb\u2028c\u2029d\r\n\ud83dの写し", real_env) == [(5, 3)]
 
 
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        ("列名への写像を直す。", "写像 => 変換・対応付け"),
+        ("通知の配線を足す。", "配線 => 設定・組み込み・接続"),
+        ("安全な側に倒す。", "に倒す => にする・を優先する"),
+        ("黙って捨てる。", "黙って => エラーを出さずに・気づかないうちに"),
+        ("静かに失敗する。", "静かに => エラーを出さずに・気づかないうちに"),
+        ("使う版を固定する。", "版 => バージョン"),
+        ("`uv`版を使う。", "版 => バージョン"),
+        ("表示の退行を直す。", "退行 => リグレッション・悪化"),
+        ("作業を駐機する。", "駐機 => 待機・一時停止"),
+        ("古い記録を剪定する。", "剪定 => 削除・整理"),
+        ("CI が緑になる。", "緑 => 成功・失敗"),
+        ("CI は**緑**", "緑 => 成功・失敗"),
+        ("検査は赤のまま。", "赤 => 成功・失敗"),
+        ("集計の窓を広げる。", "窓 => 期間・時間帯"),
+        ("設定の権威を決める。", "権威 => 管理元・正とする場所"),
+    ],
+)
+def test_finds_each_word(text: str, message: str, real_env: dict[str, str]) -> None:
+    (messages,) = find_words([(BODY, text)], real_env)
+    assert [found.message for found in messages] == [message]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "詳細化写像と線形写像と恒等写像を比べる。",
+        "配線図と配線工事と電気配線を確かめる。",
+        "レバーを手前に倒す。横に倒れた。敵を倒す。",
+        "物静かに話す。静かな部屋で待つ。",
+        "最新版、第 2 版、クラウド版、お試し版、版画、`uv` 版を並べる。",
+        "退行性の病気と退行期を調べる。撤退行動を取る。",
+        "駐機場と駐機料を調べる。常駐機能を足す。",
+        "剪定ばさみで、庭木の剪定をする。",
+        "背景が緑になり、文字は赤になる。赤、緑、青を使う。緑の丸を描く。",
+        "窓口と窓関数と窓ガラス、同窓会、ウィンドウの窓を調べる。",
+        "権威ある賞と権威付けと権威 DNS を調べる。",
+        "設定の<!-- textlint-disable prh -->配線<!-- textlint-enable prh -->を足す。",
+    ],
+)
+def test_leaves_ordinary_uses(text: str, real_env: dict[str, str]) -> None:
+    assert find_words([(BODY, text)], real_env) == [[]]
+
+
+def test_suggestions_are_not_stopped(real_env: dict[str, str]) -> None:
+    key = "  - expected: "
+    lines = PR_WORDS.read_text(encoding="utf-8").splitlines()
+    texts = [(BODY, line[len(key) :]) for line in lines if line.startswith(key)]
+    assert find_words(texts, real_env) == [[]] * 12
+
+
 def test_title(real_env: dict[str, str]) -> None:
     assert positions(TITLE, "`写し`を直す", real_env) == []
     assert positions(TITLE, "<!-- textlint-disable prh -->写し", real_env) == [(1, 30)]
