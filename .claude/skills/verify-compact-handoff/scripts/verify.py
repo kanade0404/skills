@@ -339,7 +339,7 @@ def run_one(arm: str, index: int, args: argparse.Namespace, claude: str) -> dict
 def attempt(arm: str, index: int, args: argparse.Namespace, claude: str) -> dict[str, Any]:
     try:
         return run_one(arm, index, args, claude)
-    except (RuntimeError, subprocess.TimeoutExpired) as error:
+    except (RuntimeError, ValueError, subprocess.TimeoutExpired) as error:
         _ = sys.stderr.write(f"failed {arm}-{index}\n")
         return {"arm": arm, "index": index, "error": str(error)[-1200:]}
 

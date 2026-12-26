@@ -15,6 +15,8 @@ MAX_BUDGET = 9_900
 MIN_BUDGET = 3_000
 TOKENS_PER_UNIT = 16
 MIN_CAP = 160
+ROOT = ""
+UNKNOWN = "?"
 PRE_COMPACT = """\
 要約では、ユーザーの発言に加えて、次の内容を省かずに残す。
 
@@ -176,23 +178,37 @@ def context_tokens(record: dict[str, object]) -> int:
     )
 
 
-def ancestors(uuid: str, parents: Mapping[str, str]) -> Iterator[str]:
-    seen: set[str] = set()
-    while uuid in parents and uuid not in seen:
-        seen.add(uuid)
-        yield uuid
-        uuid = parents[uuid]
+def parent_of(record: dict[str, object]) -> str:
+    parent = as_text(record.get("parentUuid")) or as_text(record.get("logicalParentUuid"))
+    return parent or (UNKNOWN if record.get("type") == "system" else ROOT)
+
+
+def active_branch(leaf: str, parents: Mapping[str, str]) -> frozenset[str]:
+    active: set[str] = set()
+    while leaf in parents and leaf not in active:
+        active.add(leaf)
+        leaf = parents[leaf]
+    return frozenset(active | {leaf} if leaf == ROOT else active)
 
 
 def without_undone(
     statements: Iterable[Statement], prompts: Container[str], parents: Mapping[str, str], leaf: str
 ) -> Iterator[Statement]:
-    active = frozenset(ancestors(leaf, parents))
+    undone = dict.fromkeys(active_branch(leaf, parents), False)
+    unknown: set[str] = set()
     for statement in statements:
-        path = list(ancestors(statement.uuid, parents))
-        prompt = next((uuid for uuid in path if uuid in prompts), None)
-        undone = prompt is not None and prompt not in active and not active.isdisjoint(path)
-        if not undone:
+        path: dict[str, None] = {}
+        uuid = statement.uuid
+        while uuid in parents and uuid not in undone and uuid not in path:
+            path[uuid] = None
+            uuid = parents[uuid]
+        if uuid not in undone or uuid in unknown:
+            unknown.update(path)
+        cancelled = undone.get(uuid, False)
+        for node in reversed(list(path)):
+            cancelled = cancelled or (node in prompts and node not in unknown)
+            undone[node] = cancelled
+        if not undone.get(statement.uuid, False):
             yield statement
 
 
@@ -210,14 +226,14 @@ def read_history(lines: Iterable[bytes]) -> History:
         uuid = as_text(record.get("uuid"))
         tokens = context_tokens(record) or tokens
         if uuid and record.get("isSidechain") is not True:
-            parents[uuid] = as_text(record.get("parentUuid")) or as_text(record.get("logicalParentUuid"))
+            parents[uuid] = parent_of(record)
             leaf = uuid
         questions.update(question_ids(record))
         for kind, raw in said_in(record, questions):
             if raw:
                 text = raw.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace")
                 statements.append(Statement(kind, number, text, uuid))
-                if kind == "発言" and record.get("type") == "user":
+                if kind == "発言":
                     prompts.add(uuid)
     latest: dict[str, Statement] = {}
     for statement in without_undone(statements, prompts, parents, leaf):

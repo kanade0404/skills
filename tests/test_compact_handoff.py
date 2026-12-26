@@ -227,14 +227,38 @@ def test_answers_beside_the_active_branch_are_kept(session: Session) -> None:
     assert session.statements() == ["1行目 発言]\n表を直す", "3行目 質問への回答]\n質問: 保存先は?\n回答: SQLite"]
 
 
-@pytest.mark.parametrize("parent", [None, "missing", "c"])
-def test_statements_with_an_unknown_history_are_kept(session: Session, parent: str | None) -> None:
+@pytest.mark.parametrize("parent", ["missing", "c", "boundary"])
+def test_statements_with_an_unknown_history_are_kept(session: Session, parent: str) -> None:
     session.write(
         linked("a", None, user("表を直す")),
         linked("c", parent, user("列は足さない")),
+        linked("e", "c", user("行も足さない")),
+        linked("boundary", None, {"type": "system"}),
         reply("d", "a"),
     )
-    assert session.statements() == ["1行目 発言]\n表を直す", "2行目 発言]\n列は足さない"]
+    assert session.statements() == ["1行目 発言]\n表を直す", "2行目 発言]\n列は足さない", "3行目 発言]\n行も足さない"]
+
+
+def test_undone_message_sent_mid_turn_is_dropped(session: Session) -> None:
+    session.write(
+        linked("a", None, user("表を直す")),
+        reply("b", "a"),
+        linked("c", "b", queued("取り消した補足")),
+        reply("d", "c"),
+        linked("e", "b", user("列は足さない")),
+    )
+    assert session.statements() == ["1行目 発言]\n表を直す", "5行目 発言]\n列は足さない"]
+
+
+def test_undone_first_message_is_dropped(session: Session) -> None:
+    session.write(
+        linked("a", None, user("取り消した依頼")),
+        reply("b", "a"),
+        linked("c", "b", user("取り消した補足")),
+        linked("d", None, user("表を直す")),
+        reply("e", "d"),
+    )
+    assert session.statements() == ["4行目 発言]\n表を直す"]
 
 
 def test_repeated_statement_keeps_the_latest(session: Session) -> None:
