@@ -139,6 +139,7 @@ class TestEndToEnd:
         [
             ("import time; time.sleep(60)", "3", "timeout"),
             ('emit(type="result", subtype="error_max_budget_usd", is_error=True); return', "60", "limit"),
+            ('emit(type="result", subtype="error_during_execution", is_error=True); return', "60", "error"),
             ("return", "60", "error"),
         ],
     )
@@ -362,6 +363,10 @@ class TestChecks:
         programs = pr_text_eval.find_programs(env)
         pr_text_eval.check_output(tmp_path / "outside", programs, env)
         pr_text_eval.check_output(repo / ".verify-evidence" / "x", programs, env)
+        with pytest.raises(EvalError, match="無視されていません"):
+            pr_text_eval.check_output(repo / "results", programs, env)
+        with (repo / ".gitignore").open("a", encoding="utf-8") as stream:
+            _ = stream.write("results.jsonl\n")
         with pytest.raises(EvalError, match="無視されていません"):
             pr_text_eval.check_output(repo / "results", programs, env)
 

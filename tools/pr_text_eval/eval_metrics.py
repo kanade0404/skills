@@ -176,7 +176,7 @@ def count_findings(title: str, body: str, env: Mapping[str, str]) -> dict[str, J
     ]
     words: list[JsonValue] = [
         f"{side}:{message.line}:{message.column} [{message.rule_id}] {message.message}"
-        for (side, _text), messages in zip(sides, find_words(sides, env))
+        for (side, _text), messages in zip(given, find_words(given, env))
         for message in messages
     ]
     kept: list[JsonValue] = [*words, *(name for name, exempt in found if not exempt)]

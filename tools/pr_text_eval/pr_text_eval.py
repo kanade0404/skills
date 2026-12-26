@@ -417,10 +417,11 @@ def run_claude(command: Sequence[str], sandbox: Sandbox, mode: str, out: Path, l
 def _status(result: JsonObject | None, *, expired: bool) -> str:
     if expired:
         return "timeout"
-    # 認証や API の誤りは subtype が success のまま is_error になる。上限に達したときは subtype が error_ で始まる。
-    if result is None or (result.get("is_error") is True and string(result, "subtype") == "success"):
-        return "error"
-    return "completed" if string(result, "subtype") == "success" else "limit"
+    # 認証や API の誤りは subtype が success のまま is_error になる。上限に達したときは subtype が error_max_ で始まる。
+    subtype = string(result or {}, "subtype") or ""
+    if subtype.startswith("error_max_"):
+        return "limit"
+    return "completed" if subtype == "success" and (result or {}).get("is_error") is not True else "error"
 
 
 class Evaluation:
@@ -549,7 +550,8 @@ def check_output(out: Path, programs: Programs, env: Mapping[str, str]) -> None:
     out.mkdir(parents=True, exist_ok=True)
     if _capture([programs.git, "-C", str(out), "rev-parse", "--is-inside-work-tree"], env)[0] != 0:
         return
-    if _capture([programs.git, "-C", str(out), "check-ignore", "-q", str(out / "results.jsonl")], env)[0] != 0:
+    written = ("results.jsonl", "summary.md", "texts/a.json", "probe/a", "trials/a/a", "review/a.md")
+    if any(_capture([programs.git, "-C", str(out), "check-ignore", "-q", str(out / a)], env)[0] != 0 for a in written):
         msg = f"{out} は git に無視されていません。生の結果をコミットしないよう、別の出力先を選んでください"
         raise EvalError(msg)
 

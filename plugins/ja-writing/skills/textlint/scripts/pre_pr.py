@@ -121,13 +121,14 @@ def remember(session_id: str, key: str, env: Mapping[str, str]) -> bool:
     return True
 
 
-def _named_texts(submissions: Sequence[Submission]) -> list[tuple[str, str, str]]:
+def _named_texts(submissions: Sequence[Submission], *, together: bool = False) -> list[tuple[str, str, str]]:
+    """かなを含む文面。together なら、題名と本文の片方にかながあれば、漢字だけのもう片方も含める."""
     many = len(submissions) > 1
     return [
         (f"{number} 件目の{side}" if many else side, side, unify_line_breaks(text))
         for number, item in enumerate(submissions, start=1)
         for side, text in ((TITLE, item.title), (BODY, item.body))
-        if text is not None and KANA.search(text)
+        if text is not None and KANA.search(f"{item.title or ''}{item.body or ''}" if together else text)
     ]
 
 
@@ -153,7 +154,7 @@ def find_messages(
 
 
 def find_word_messages(submissions: Sequence[Submission], env: Mapping[str, str], deadline: float) -> list[str]:
-    named = _named_texts(submissions)
+    named = _named_texts(submissions, together=True)
     found = find_words([(side, text) for _name, side, text in named], env, deadline)
     return [_format(name, message) for (name, _side, _text), messages in zip(named, found) for message in messages]
 

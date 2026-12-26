@@ -135,6 +135,11 @@ def test_count_findings(real_env: dict[str, str]) -> None:
     }
 
 
+def test_count_findings_in_a_title_without_kana(real_env: dict[str, str]) -> None:
+    assert eval_metrics.count_findings("通知配線", "設定を直す。", real_env)["words"] == 1
+    assert eval_metrics.count_findings("通知配線", "English", real_env)["words"] == 0
+
+
 def test_count_findings_keeps_the_style(real_env: dict[str, str]) -> None:
     counts = [
         eval_metrics.count_findings("設定を直す", body, real_env)["adjusted"] for body in (POLITE, PLAIN, MIXED_LIST)

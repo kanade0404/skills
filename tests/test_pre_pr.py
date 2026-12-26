@@ -205,6 +205,14 @@ class TestRun:
         allowed = body.replace("配線", "設定").replace("緑", "成功")
         assert not pre_pr.run(bash(f"gh pr create -t x -b '{allowed}'"), env)
 
+    def test_word_without_kana(self, env: dict[str, str]) -> None:
+        """片方にかながあれば、漢字だけのもう片方も辞書で検査する。どちらにもなければ、日本語とみなさない."""
+        decision, reason = decide(bash(f"gh pr create -t '通知配線' -b '{CLEAN}'"), env)
+        assert decision == "deny"
+        assert "指摘が 1 件あります" in reason
+        assert "題名:1:3 [prh] 配線" in reason
+        assert not pre_pr.run(bash("gh pr create -t '通知配線' -b 'English'"), env)
+
     def test_word_is_denied_when_the_record_fails(self, tmp_path: Path, env: dict[str, str]) -> None:
         _ = (tmp_path / "file").write_text("", encoding="utf-8")
         broken = {**env, "XDG_CACHE_HOME": str(tmp_path / "file")}
