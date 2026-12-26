@@ -38,11 +38,11 @@
 
 ## 戻し方
 
-依存だけをやめるなら、次の 3 つを直す。marketplace の pstack の項目は残るので、README の入れ方はどのツールでもそのまま使える。
+依存だけをやめるなら、次の 3 つを直す。marketplace の pstack の項目は残るので、pstack を別に入れるコマンドはどのツールでもそのまま使える。
 
 - `productivity` の `plugin.json` から `dependencies` を消す
 - `tests/test_manifests.py` の `test_dependencies_are_in_the_same_marketplace` の期待値を空にする
-- README の、`productivity` と一緒に pstack が入るという説明を消す
+- README で依存、自動での導入、依存がないときの読み込みの失敗に触れた説明を改め、Claude Code でも pstack を別に入れるように案内する
 
 marketplace からも pstack を外すなら、続けて次の 3 つを直す。
 
