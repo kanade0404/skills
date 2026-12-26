@@ -88,7 +88,7 @@ Claude Code では、フックが `subagent-judgment` の条件を文脈に入�
 
 yomiyasu と handoff は依存として取り込まず、見直したコミットを写している。上流の変更は自動では入らない。写す元は `tools/vendored.json` にまとめている。
 
-写したファイルの先頭には、参照元のコミットを書いている。ライセンスの本文も `LICENSE` として一緒に写す。更新するときは、新しいコミットを見直してから写し直す。
+写したファイルの先頭には、参照元のコミットを書いている。プラグインを丸ごと写すとき（`"kind": "plugin"`）は、ファイルを変えずに実行権限ごと写し、参照元は写した先の `VENDORED.md` にまとめる。先頭にコメントを足すと、`agents/*.md` の frontmatter や JSON が壊れるからだ。写さないものは `exclude` に、写す元からの相対パスで書く。ライセンスの本文も `LICENSE` として一緒に写す。更新するときは、新しいコミットを見直してから写し直す。
 
 ```
 git clone <tools/vendored.json の repository> /tmp/upstream

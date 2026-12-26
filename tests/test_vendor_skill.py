@@ -44,6 +44,17 @@ def make_repo(repo: Path, files: dict[str, str]) -> Path:
     return repo
 
 
+PLUGIN_SPEC = vendor_skill.Spec("plugins/q", "https://github.com/o/r", "dist/q", ("skills/s/scripts/test",), "plugin")
+PLUGIN_FILES = {
+    "dist/q/.claude-plugin/plugin.json": '{"name": "q"}\n',
+    "dist/q/LICENSE": "MIT (plugin)\n",
+    "dist/q/agents/a.md": "---\nname: a\n---\n\n# a\n",
+    "dist/q/skills/s/SKILL.md": "---\nname: s\n---\n\n# s\n",
+    "dist/q/skills/s/scripts/run.sh": "#!/bin/sh\nexit 0\n",
+    "dist/q/skills/s/scripts/test/run.test.ts": "test\n",
+    "dist/q/skills/s/scripts/testing.ts": "keep\n",
+}
+
 SKILL_FILES = {
     "skills/s/SKILL.md": "---\nname: s\n---\n\n# s\n",
     "skills/s/scripts/a.py": "#!/usr/bin/env python3\nprint(1)\n",
@@ -73,6 +84,16 @@ class TestLoadSpecs:
         assert specs["plugins/ja-writing/skills/yomiyasu"].exclude == ("assets",)
         assert specs["plugins/productivity/skills/handoff"].repository == "https://github.com/mattpocock/skills"
 
+    def test_kind(self, tmp_path: Path) -> None:
+        path = tmp_path / "vendored.json"
+        entry = {"repository": "r", "path": "p"}
+        entries = [{**entry, "destination": "s"}, {**entry, "destination": "q", "kind": "plugin"}]
+        _ = path.write_text(json.dumps(entries), encoding="utf-8")
+        assert {name: spec.kind for name, spec in vendor_skill.load_specs(path).items()} == {
+            "s": "skill",
+            "q": "plugin",
+        }
+
     @pytest.mark.parametrize(
         ("content", "message"),
         [
@@ -80,6 +101,10 @@ class TestLoadSpecs:
             (["x"], "オブジェクトではありません"),
             ([{"destination": "d", "repository": "r"}], "path がありません"),
             ([{"destination": "d", "repository": "r", "path": "p", "exclude": "x"}], "exclude が配列ではありません"),
+            (
+                [{"destination": "d", "repository": "r", "path": "p", "kind": "x"}],
+                "kind は skill か plugin にします: x",
+            ),
         ],
     )
     def test_invalid(self, tmp_path: Path, content: object, message: str) -> None:
@@ -178,6 +203,34 @@ class TestVendor:
         monkeypatch.setenv("PATH", str(tmp_path))
         with pytest.raises(vendor_skill.VendorError, match="git が見つかりません"):
             _ = vendor_skill.vendor(tmp_path, SPEC, tmp_path)
+
+
+class TestVendorPlugin:
+    def test_copies_files_unchanged_and_records_source(self, tmp_path: Path) -> None:
+        repo = make_repo(tmp_path / "upstream", PLUGIN_FILES)
+        script = "skills/s/scripts/run.sh"
+        (repo / "dist" / "q" / script).chmod(0o755)
+        git(repo, "commit", "-q", "-a", "-m", "mode")
+        sha = vendor_skill.vendor(repo, PLUGIN_SPEC, tmp_path)
+        destination = tmp_path / PLUGIN_SPEC.destination
+        files = {path.relative_to(destination).as_posix(): path for path in destination.rglob("*") if path.is_file()}
+        record = files.pop("VENDORED.md").read_text(encoding="utf-8")
+        assert {f"dist/q/{name}": path.read_text(encoding="utf-8") for name, path in files.items()} == {
+            name: body for name, body in PLUGIN_FILES.items() if "/test/" not in name
+        }
+        assert [name for name, path in files.items() if os.access(path, os.X_OK)] == [script]
+        assert f"https://github.com/o/r/tree/{sha}/dist/q\n" in record
+        assert "写していないもの: `skills/s/scripts/test`" in record
+
+    def test_missing_manifest(self, upstream: Path, tmp_path: Path) -> None:
+        spec = vendor_skill.Spec("plugins/q", "r", "skills/none", (), "plugin")
+        with pytest.raises(vendor_skill.VendorError, match=r"\.claude-plugin/plugin\.json がありません"):
+            _ = vendor_skill.vendor(upstream, spec, tmp_path)
+
+    def test_record_name_collision(self, tmp_path: Path) -> None:
+        repo = make_repo(tmp_path / "upstream", {**PLUGIN_FILES, "dist/q/VENDORED.md": "x\n"})
+        with pytest.raises(vendor_skill.VendorError, match="参照元の記録と重なります"):
+            _ = vendor_skill.vendor(repo, PLUGIN_SPEC, tmp_path)
 
 
 class TestRun:
