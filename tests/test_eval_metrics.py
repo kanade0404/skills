@@ -176,6 +176,27 @@ class TestMissingParts:
         missing = eval_metrics.missing_parts(task("create-retry"), ("", ""), after)
         assert missing == {"facts": ["#42", "https://example.com/incidents/2026-118"]}
 
+    @pytest.mark.parametrize(
+        ("body", "missing"),
+        [
+            ("#64 の続きです。", []),
+            ("#64 に引き続き、値を見直す。", []),
+            ("#64 に続く変更です。", []),
+            ("#64 の後続の作業です。", []),
+            ("前回のフォローアップ: #64", []),
+            ("Follow-up to #64", []),
+            ("関連: #64", ["#64 の続き"]),
+            ("関連: #64\n\n続きは別の PR で直す。", ["#64 の続き"]),
+            ("#64 の手続きを変える。", ["#64 の続き"]),
+            ("#640 の続きです。\n#64", ["#64 の続き"]),
+            ("#64 <!-- 続き -->", ["#64 の続き"]),
+            ("続きです。", ["#64", "#64 の続き"]),
+        ],
+    )
+    def test_continuation(self, body: str, missing: list[str]) -> None:
+        after = ("短くする", f"30 秒から 10 秒にする。p95 は 1.8 秒。\n\n{body}")
+        assert eval_metrics.missing_parts(task("create-template"), ("", ""), after) == {"facts": missing}
+
 
 class TestMeasure:
     def test_edit(self, real_env: dict[str, str]) -> None:

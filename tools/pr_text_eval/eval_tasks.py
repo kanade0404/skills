@@ -37,6 +37,8 @@ class Task:
     commit: str = ""
     # 作成の課題で、本文に残るべき事実
     facts: tuple[str, ...] = ()
+    # 作成の課題で、続きの作業だと本文に残るべき issue
+    continues: str = ""
     # 編集の課題で、直す前の文面を取る PR(リポジトリ、番号)。非公開のリポジトリは書かず、実行時に --origin で渡す。
     origin: tuple[str, int] | None = None
     # 最初から開いている PR
@@ -133,6 +135,7 @@ TASKS = (
         change={"client.py": _CLIENT.replace("= 30", "= 10")},
         commit="fix: タイムアウトを短くする",
         facts=("#64", "30", "10", "1.8"),
+        continues="#64",
     ),
     Task(
         name="create-in-flow",
