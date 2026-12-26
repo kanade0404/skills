@@ -1,6 +1,6 @@
 # 日本語の文章の規約（ja-writing）
 
-日本語で答えや文書を書くときは、次の規約に従う。textlint（preset-ai-writing、preset-ja-technical-writing）で検査される内容と同じ。
+日本語で答えや文書を書くときは、次の規約に従う。textlint（preset-ai-writing、preset-ja-technical-writing）で検査される内容と同じ。pstack の unslop と technical-writing は英語向けなので、日本語の文章で食い違うときは、この規約と yomiyasu スキルを優先する。
 
 - 箇条書きの項目を「**ラベル**: 説明」の形で始めない。普通の文か、太字を使わない箇条書きにする
 - 箇条書きや見出しに絵文字を付けない
