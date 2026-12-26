@@ -1,12 +1,12 @@
-"""上流のリポジトリにあるスキルやプラグインを、このリポジトリへ写す.
+"""上流のリポジトリにあるスキルやプラグインを、このリポジトリに取り込む.
 
-写す元は tools/vendored.json に書く。ライセンスの本文も一緒に写す。
-依存として取り込まずに写すのは、上流の変更が自動で入らないようにするため。
+取り込み元は tools/vendored.json に書く。ライセンスの本文も同梱する。
+依存として参照せずにファイルを同梱するのは、上流の変更が自動で入らないようにするため。
 
 参照元(リポジトリ・コミット・パス)の残し方は kind で変わる。
 
 - skill(既定): 各ファイルの先頭にコメントを入れる
-- plugin: ファイルは1バイトも変えず、参照元を写した先の VENDORED.md にまとめる。プラグインには SKILL.md 以外にも
+- plugin: ファイルは1バイトも変えず、参照元を取り込み先の VENDORED.md にまとめる。プラグインには SKILL.md 以外にも
   frontmatter で始まる .md(agents/ など)やコメントを書けない JSON があり、先頭に足すと壊れるため
 
 使い方(更新するときも同じ手順):
@@ -151,12 +151,12 @@ def record(spec: Spec, sha: str, license_name: str) -> str:
     lines = [
         "# 参照元",
         "",
-        "このディレクトリは上流から写したもの。手で直さず、`tools/vendor_skill.py` で写し直す。",
+        "このディレクトリには上流のファイルを同梱している。手で直さず、`tools/vendor_skill.py` で取り込み直す。",
         "",
-        f"- 写し元: {spec.repository}/tree/{sha}/{spec.path}",
+        f"- 取り込み元: {spec.repository}/tree/{sha}/{spec.path}",
         f"- コミット: `{sha}`",
         f"- ライセンスと著作権表示: `{license_name}`",
-        *(f"- 写していないもの: `{name}`" for name in spec.exclude),
+        *(f"- 同梱していないもの: `{name}`" for name in spec.exclude),
     ]
     return "\n".join(lines) + "\n"
 
@@ -233,12 +233,12 @@ def vendor(source: Path, spec: Spec, root: Path = ROOT) -> str:
     try:
         for relative, (upstream, mode) in sorted(files.items()):
             if mode == _SYMLINK_MODE:
-                msg = f"シンボリックリンクは写しません: {upstream}"
+                msg = f"シンボリックリンクは取り込めません: {upstream}"
                 raise VendorError(msg)
             target = staging / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             _ = target.write_bytes(_content(spec, (source / upstream).read_bytes(), relative, sha))
-            # プラグインのスキルは同梱のスクリプトを直接起動するので、実行権限も写す。
+            # プラグインのスキルは同梱のスクリプトを直接起動するので、実行権限も引き継ぐ。
             if spec.kind == "plugin" and mode == _EXECUTABLE_MODE:
                 target.chmod(0o755)
         if spec.kind == "plugin":
@@ -263,8 +263,8 @@ def _spec_for(destination: str, config: Path) -> Spec:
 
 
 def run(args: Sequence[str], config: Path = CONFIG, root: Path = ROOT) -> Literal[0, 1, 2]:
-    if len(args) != 2:  # ruff: ignore[magic-value-comparison] - 引数は写す先と clone したディレクトリの2つ
-        _ = sys.stderr.write("使い方: python tools/vendor_skill.py <写す先> <clone したディレクトリ>\n")
+    if len(args) != 2:  # ruff: ignore[magic-value-comparison] - 引数は取り込み先と clone したディレクトリの2つ
+        _ = sys.stderr.write("使い方: python tools/vendor_skill.py <取り込み先> <clone したディレクトリ>\n")
         return 2
     try:
         spec = _spec_for(args[0], config)
@@ -272,7 +272,7 @@ def run(args: Sequence[str], config: Path = CONFIG, root: Path = ROOT) -> Litera
     except VendorError as error:
         _ = sys.stderr.write(f"{error}\n")
         return 1
-    _ = sys.stdout.write(f"{spec.repository}@{sha} の {spec.path} を {spec.destination} へ写しました\n")
+    _ = sys.stdout.write(f"{spec.repository}@{sha} の {spec.path} を {spec.destination} に取り込みました\n")
     return 0
 
 

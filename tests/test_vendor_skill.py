@@ -174,7 +174,7 @@ class TestVendor:
         destination = tmp_path / SPEC.destination
         destination.mkdir(parents=True)
         _ = (destination / "keep.md").write_text("keep", encoding="utf-8")
-        with pytest.raises(vendor_skill.VendorError, match="シンボリックリンクは写しません"):
+        with pytest.raises(vendor_skill.VendorError, match="シンボリックリンクは取り込めません"):
             _ = vendor_skill.vendor(upstream, SPEC, tmp_path)
         assert copied(tmp_path) == ["keep.md"]
         assert sorted(path.name for path in destination.parent.iterdir()) == ["s"]
@@ -221,7 +221,7 @@ class TestVendorPlugin:
         }
         assert [name for name, path in files.items() if os.access(path, os.X_OK)] == [script]
         assert f"https://github.com/o/r/tree/{sha}/dist/q\n" in record
-        assert "写していないもの: `skills/s/scripts/test`" in record
+        assert "同梱していないもの: `skills/s/scripts/test`" in record
 
     def test_license_of_nested_skill_is_not_the_license_of_plugin(self, tmp_path: Path) -> None:
         files = {name: body for name, body in PLUGIN_FILES.items() if name != "dist/q/LICENSE"}
@@ -265,7 +265,7 @@ class TestRun:
     def test_success(self, upstream: Path, tmp_path: Path, config: Path, capsys: pytest.CaptureFixture[str]) -> None:
         root = tmp_path / "root"
         assert vendor_skill.run([f"{SPEC.destination}/", str(upstream)], config, root) == 0
-        assert "へ写しました" in capsys.readouterr().out
+        assert "に取り込みました" in capsys.readouterr().out
         assert (root / SPEC.destination / "SKILL.md").is_file()
 
 

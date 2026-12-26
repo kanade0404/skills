@@ -135,7 +135,7 @@ CodeRabbit は、行に付いたコメントが直ったと見ると、本文の
 `@coderabbitai full review` は draft などの設定による省略を上書きする（[Status check](https://docs.coderabbit.ai/pr-reviews/status-check)）。
 
 `reviews.path_filters` で除いたファイルはレビューしない。
-このリポジトリの `.coderabbit.yaml` は、上流から写したスキルのディレクトリを除いている。
+このリポジトリの `.coderabbit.yaml` は、同梱した上流のスキルのディレクトリを除いている。
 レビューする対象が無いと、チェックは「No files to review」で skipped になる。待っても何も来ないので、判定スクリプトはこれをレビュー済みと同じに扱う。
 
 ## automerge-gate との関係

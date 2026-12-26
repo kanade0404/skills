@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 ROOT = Path(__file__).resolve().parent.parent
 PLUGIN_DIRS = sorted(path.parent.parent for path in ROOT.glob("plugins/*/.claude-plugin/plugin.json"))
-# Claude Code 用に生成されたものを写したプラグイン。Cursor には上流が別の版を配っているので、ここからは配らない。
+# Claude Code 用に生成されたものを同梱しているプラグイン。Cursor には上流が別の版を配っているので、ここからは配らない。
 CLAUDE_ONLY = frozenset({"pstack"})
 SHARED_DIRS = [path for path in PLUGIN_DIRS if path.name not in CLAUDE_ONLY]
 

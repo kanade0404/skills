@@ -18,7 +18,7 @@
     {
       "name": "pstack",
       "source": "./plugins/pstack",
-      "description": "設計、実装、検証を厳密に進めるためのスキルとサブエージェント（cursor/plugins の写し。Claude Code 専用）"
+      "description": "設計、実装、検証を厳密に進めるためのスキルとサブエージェント（cursor/plugins の pstack を同梱。Claude Code 専用）"
     }
   ]
 }
