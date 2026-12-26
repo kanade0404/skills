@@ -181,6 +181,8 @@ class TestPr:
             "cd missing; gh pr edit 3 -F b.md",
             f"cd {'x' * 300}; gh pr edit 3 -F b.md",
             f"echo x > {'x' * 300}; echo x > b.md; gh pr edit 3 -F b.md",
+            "env -C sub gh pr edit 3 -F b.md",
+            "if true; then cd sub; else cd ~; fi; gh pr edit 3 -F b.md",
             "sudo -n make; gh pr edit 3 -F b.md",
             "cd; gh pr edit 3 -F b.md",
             "cd missing; echo x > y; gh pr edit 3 -F b.md",
@@ -269,6 +271,7 @@ class TestApi:
         [
             "gh api repos/o/r/pulls -f title=t -F body=@missing.md",
             "gh api repos/o/r/pulls -f title=t -f body=$BODY",
+            "gh api repos/o/r/pulls -f title=t -F 'body={branch} の変更'",
             'gh api repos/o/r/pulls -f title=t -f "$FIELD"',
         ],
     )

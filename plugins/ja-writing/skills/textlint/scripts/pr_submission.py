@@ -33,6 +33,7 @@ _BEFORE_COMMAND = re.compile(r"\w+\+?=|\d+[smhd]?$", re.ASCII)
 _PULLS = re.compile(r"(?:https://api\.github\.com)?/?repos/(?:[^/]+/[^/]+|\0)/pulls(?P<number>/[^/?]+)?/?(?:\?.*)?")
 _WRITES = frozenset({">", ">>", ">|", "&>", "&>>", "<>"})
 _DUPLICATE = re.compile(r"\d+-?|-", re.ASCII)  # >& の右がこの形なら、ファイルではなく記述子を指す
+_PLACEHOLDER = re.compile(r"\{(?:owner|repo|branch)\}")  # gh api が -F の値の中で置き換える
 _READS = frozenset({"<", "<<", "<<-", "<<<"})
 _PREFIXES = frozenset({
     *("if", "then", "elif", "else", "do", "while", "until", "!", "{", "time"),
@@ -177,6 +178,7 @@ class _Shell:
             self._cwd_before_branch.append(self._cwd)
         elif name in _BRANCH_ENDS and [self._cwd] != self._cwd_before_branch[-1:]:
             self._cwd = None
+            self._cwd_before_branch[-1:] = [None]  # あとの枝で元に戻っても、信じない
         if name == "fi":
             del self._cwd_before_branch[-1:]
 
@@ -193,6 +195,7 @@ class _Shell:
                 start = next((index for index, word in enumerate(words) if _program(self._resolve(word)) == "gh"), 0)
                 if start:
                     del words[:start]
+                    self._files_trusted = False  # env -C のように、ディレクトリを変えるオプションもある
                     continue
             if name in _LOOPS:
                 self._files_trusted = False
@@ -354,6 +357,8 @@ class _Shell:
             if side is not None and equals:
                 value = self._resolve(drop_prefix(word, len(key) + 1))
                 is_file = name == "field" and value is not None and value.startswith("@")
+                if name == "field" and not is_file and _PLACEHOLDER.search(value or "") is not None:
+                    value = None
                 sides[side] = self._read_input(command, drop_prefix(word, len(key) + 2)) if is_file else value
         self._add(sides, hidden=hidden)
 
