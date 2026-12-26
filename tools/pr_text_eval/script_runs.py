@@ -20,6 +20,11 @@ _SCRIPTS = {"lint.py": "textlint", "yomiyasu_check.py": "yomiyasu", "yomiyasu_li
 _MENTION = re.compile(rf"(?<![\w-])(?:{'|'.join(map(re.escape, _SCRIPTS))})\b")
 SKILL_FILE = re.compile(r"(?:^|/)pr-text/SKILL\.md$")
 _VIEWERS = frozenset({"cat", "head", "tail", "less", "more", "nl", "bat"})
+# PR の題名か本文を送る gh の引数。gh api は、フィールドか書き込みのメソッドを指定した場合だけを送信とみなす。
+_SENDS = re.compile(
+    r"(?:-\S+ \S+ )*pr (?:create|new|edit)\b|api (?=.*/pulls\b)(?=.*(?:PATCH|POST| -[fF]| --(?:raw-)?field| --input))",
+    re.DOTALL,
+)
 _UNKNOWN = "\0"  # 値の決まらない部分
 # 構文解析は変数の名前を捨てるので、先に私用領域の文字で囲んだ名前に置き換えておく。
 _VARIABLE = re.compile(r"(?<!\\)\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)\})", re.ASCII)
@@ -52,8 +57,13 @@ def _is_python(name: str) -> bool:
 class _Reader:
     def __init__(self) -> None:
         self.ran: set[str] = set()
+        self.ran_after_send: set[str] = set()
+        self._sent: bool = False
         self.unclear: bool = False
         self._variables: dict[str, tuple[str, ...]] = {}
+
+    def _add(self, name: str) -> None:
+        (self.ran_after_send if self._sent else self.ran).add(name)
 
     def read(self, text: str) -> None:
         try:
@@ -106,7 +116,7 @@ class _Reader:
         if name == "uv" and not inner:
             script = next((word for word in arguments if word != "run" and not word.startswith("-")), "")
             if _base(script) in _SCRIPTS:
-                self.ran.add(_SCRIPTS[_base(script)])
+                self._add(_SCRIPTS[_base(script)])
             self.unclear = True  # uv run ruff check lint.py のように、ほかのコマンドの引数かもしれない
         return inner
 
@@ -117,7 +127,9 @@ class _Reader:
             self._shell(arguments, stdin)
         elif name in _VIEWERS or (name == "sed" and "-n" in arguments):
             if any(SKILL_FILE.search(word) for word in arguments):
-                self.ran.add("pr_text")
+                self._add("pr_text")
+        elif name == "gh":
+            self._sent = self._sent or _SENDS.match(" ".join(arguments)) is not None
         elif name == "eval":
             self.read(" ".join(arguments))
         elif name in {"source", "."}:
@@ -142,7 +154,7 @@ class _Reader:
             elif not word.startswith("-"):
                 name = _base(word)
                 if name in _SCRIPTS:
-                    self.ran.add(_SCRIPTS[name])
+                    self._add(_SCRIPTS[name])
                 self.unclear = self.unclear or _UNKNOWN in name
                 return
         self.unclear = True  # -c、-m、標準入力のコード
@@ -170,13 +182,15 @@ def _expand(text: str, known: dict[str, str]) -> str:
     return _MARKED.sub(lambda match: known[match[1]], text)
 
 
-def find_checkers(command: str) -> tuple[set[str], set[str]]:
+def find_checkers(command: str) -> tuple[set[str], set[str], set[str]]:
     """コマンドが動かす検査と、pr-text の SKILL.md の表示を探す.
 
     Returns:
-        動かすか表示すると読み取れたものと、スクリプトの名前は出てくるが、動かすかを読み取れない検査。
+        動かすか表示すると読み取れたもの、同じコマンドの中で PR を送ったあとに初めて動くもの、
+        スクリプトの名前は出てくるが、動かすかを読み取れない検査。
     """
     mentioned = {_SCRIPTS[match[0]] for match in _MENTION.finditer(command)}
     reader = _Reader()
     reader.read(command)
-    return reader.ran, mentioned - reader.ran if reader.unclear else set()
+    late = reader.ran_after_send - reader.ran
+    return reader.ran, late, mentioned - reader.ran - late if reader.unclear else set()

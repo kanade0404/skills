@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -113,12 +114,17 @@ def first_runs(calls: Sequence[ToolCall]) -> FirstRuns:
     for call in calls:
         opened = (string(call.tool_input, "file_path") or "") if call.name == "Read" else ""
         skill = string(call.tool_input, "skill") or ""
-        ran, unclear = find_checkers(string(call.tool_input, "command") or "")
+        ran, late, unclear = find_checkers(string(call.tool_input, "command") or "")
         if skill in {"pr-text", "ja-writing:pr-text"} or SKILL_FILE.search(opened) is not None:
             ran.add("pr_text")
-        for names, times in ((ran, found.ran), (unclear, found.unclear)):
+        # 送ったあとに動いたものは、時刻は分からないが、送る前ではない。
+        for names, times, t in (
+            (ran, found.ran, call.t),
+            (late, found.ran, math.inf),
+            (unclear, found.unclear, call.t),
+        ):
             for name in names:
-                _ = times.setdefault(name, call.t)
+                times[name] = min(times.get(name, math.inf), t)
     return found
 
 

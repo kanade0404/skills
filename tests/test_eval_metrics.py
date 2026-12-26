@@ -193,6 +193,34 @@ class TestMeasure:
         assert words(body="直す。") == 1
         assert words(title="直す", body="直す。") == 0
 
+    @pytest.mark.parametrize(
+        ("command", "credited"),
+        [
+            ("python3 lint.py a.md && gh pr edit 3 -F a.md", True),
+            ("gh pr edit 3 -F a.md; python3 lint.py a.md", False),
+            ("gh -R o/r pr edit 3 -F a.md; python3 lint.py a.md", False),
+            ("gh api -X PATCH repos/o/r/pulls/3 -F body=@a.md; python3 lint.py a.md", False),
+            ("gh api repos/o/r/pulls -f title=a; python3 lint.py a.md", False),
+            ("gh api repos/o/r/pulls/3 --jq .body > a.md; python3 lint.py a.md; gh pr edit 3 -F a.md", True),
+            ("gh pr view 3; python3 lint.py a.md; gh pr edit 3 -F a.md; python3 lint.py a.md", True),
+        ],
+    )
+    def test_order_in_one_command(self, command: str, *, credited: bool) -> None:
+        """1 つのコマンドの中で送ったあとに動かした検査は、送る前に数えない."""
+        transcript = eval_metrics.read_transcript([tool(1, "a", "Bash", command=command)])
+        record = eval_metrics.measure(task("edit-208"), transcript, [{"t": 2, "title": "a"}], ("", ""), {})
+        assert (as_object(record["before_send"]) or {})["textlint"] is credited
+        assert record["unclear_before_send"] == []
+
+    def test_check_after_a_failed_send(self) -> None:
+        """送ろうとして失敗したあとに検査して送り直した試行は、送る前に検査したと数える."""
+        transcript = eval_metrics.read_transcript([
+            tool(1, "a", "Bash", command="gh pr edit 3 -F none.md; python3 lint.py a.md"),
+            tool(2, "b", "Bash", command="python3 lint.py a.md"),
+        ])
+        record = eval_metrics.measure(task("edit-208"), transcript, [{"t": 3, "title": "a"}], ("", ""), {})
+        assert (as_object(record["before_send"]) or {})["textlint"] is True
+
     def test_unclear_runs_are_not_credited(self) -> None:
         transcript = eval_metrics.read_transcript([
             tool(

@@ -72,7 +72,7 @@ NONE: set[str] = set()
     ],
 )
 def test_determined(command: str, expected: set[str]) -> None:
-    assert find_checkers(command) == (expected, NONE)
+    assert find_checkers(command) == (expected, NONE, NONE)
 
 
 @pytest.mark.parametrize(
@@ -97,9 +97,9 @@ def test_determined(command: str, expected: set[str]) -> None:
 )
 def test_undetermined(command: str) -> None:
     """動かしたかを読み取れないときは、名前の出てくるスクリプトを「判定できない」に数える."""
-    assert find_checkers(command) == (NONE, TEXTLINT)
+    assert find_checkers(command) == (NONE, NONE, TEXTLINT)
 
 
 def test_a_run_wins_over_an_unclear_mention() -> None:
     command = f"python3 {LINT} a.md && python3 -c 'print(\"{LINT} {CHECK}\")'"
-    assert find_checkers(command) == (TEXTLINT, {"yomiyasu"})
+    assert find_checkers(command) == (TEXTLINT, NONE, {"yomiyasu"})
