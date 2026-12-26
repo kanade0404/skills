@@ -103,3 +103,8 @@ def test_undetermined(command: str) -> None:
 def test_a_run_wins_over_an_unclear_mention() -> None:
     command = f"python3 {LINT} a.md && python3 -c 'print(\"{LINT} {CHECK}\")'"
     assert find_checkers(command) == (TEXTLINT, NONE, {"yomiyasu"})
+
+
+def test_unclear_before_send_is_kept() -> None:
+    command = f"echo 'python3 {LINT} a.md' | bash; gh pr edit 3 -F a.md; python3 {LINT} a.md"
+    assert find_checkers(command) == (NONE, TEXTLINT, TEXTLINT)

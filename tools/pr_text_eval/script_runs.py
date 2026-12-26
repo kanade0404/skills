@@ -193,4 +193,4 @@ def find_checkers(command: str) -> tuple[set[str], set[str], set[str]]:
     reader = _Reader()
     reader.read(command)
     late = reader.ran_after_send - reader.ran
-    return reader.ran, late, mentioned - reader.ran - late if reader.unclear else set()
+    return reader.ran, late, mentioned - reader.ran if reader.unclear else set()
