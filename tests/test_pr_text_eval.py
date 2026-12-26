@@ -3,9 +3,13 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import signal
 import subprocess  # ruff: ignore[suspicious-subprocess-import] - テスト用のリポジトリを git で作る
 import sys
+import threading
+import time
 from pathlib import Path
+from typing import TYPE_CHECKING, cast
 
 import pytest
 
@@ -14,6 +18,9 @@ from eval_tasks import TASKS, PullText, substitute
 from pr_text_eval import EvalError
 from protocol import parse_object
 from support import write_executable
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 ROOT = Path(__file__).resolve().parent.parent
 FAKE_CLAUDE = ROOT / "tests" / "fixtures" / "pr_text_eval" / "fake_claude.py"
@@ -186,6 +193,109 @@ class TestSandbox:
         assert not {"TEXTLINT_CONFIG", "PYTHONPATH", "CLAUDE_CODE_SESSION_ID"} & sandbox.env.keys()
         assert sandbox.shell("command -v gh")[1].strip() == str(sandbox.bin / "gh")
         assert sandbox.shell("git log --oneline origin/main..")[1].count("\n") == 1
+
+
+# 孫のプロセスが stdout を握ったまま残る claude。{ending} で、親の終わり方を変える。
+HOLDER = """import json, os, signal, subprocess, sys, time
+child = subprocess.Popen(["sleep", "60"])
+bystander = subprocess.Popen(["sleep", "60"], stdout=subprocess.DEVNULL)
+with open(sys.argv[1] + ".new", "w") as stream:
+    json.dump([os.getpid(), child.pid, bystander.pid], stream)
+os.rename(sys.argv[1] + ".new", sys.argv[1])
+print(json.dumps({{"type": "system"}}), flush=True)
+{ending}
+"""
+
+
+def wait_until(condition: Callable[[], bool]) -> None:
+    deadline = time.monotonic() + 20
+    while not condition():
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
+
+
+def is_running(pid: int) -> bool:
+    """終わったが親に回収されていないプロセスは、動いていないとみなす."""
+    state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True, check=False).stdout  # ruff: ignore[subprocess-without-shell-equals-true, start-process-with-partial-path] - 自分で起動したプロセスを見る
+    return state.strip()[:1] not in {"", "Z"}
+
+
+class TestRunClaude:
+    def start(
+        self, tmp_path: Path, env: dict[str, str], ending: str, timeout_s: float, stop: threading.Event | None = None
+    ) -> tuple[bool, float]:
+        sandbox = pr_text_eval.Sandbox(tmp_path / "box", TASKS[0], None, sys.executable, env)
+        command = [sys.executable, "-c", HOLDER.format(ending=ending), str(tmp_path / "pids")]
+        limit = pr_text_eval.Limit(timeout_s, threading.Event() if stop is None else stop)
+        return pr_text_eval.run_claude(command, sandbox, "off", tmp_path / "out", limit)
+
+    def pids(self, tmp_path: Path) -> list[int]:
+        return cast("list[int]", json.loads((tmp_path / "pids").read_text(encoding="utf-8")))
+
+    @pytest.mark.parametrize(
+        "ending",
+        [
+            "time.sleep(60)",
+            "sys.exit()",  # 親だけが先に終わる
+            "signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(60)",
+            "child.kill(); os.close(1); time.sleep(60)",  # stdout を閉じても終わらない
+        ],
+    )
+    def test_timeout_ends_the_whole_group(
+        self, tmp_path: Path, env: dict[str, str], ending: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(pr_text_eval, "_GRACE_S", 0.5)
+        outsider = subprocess.Popen(["sleep", "60"])  # ruff: ignore[start-process-with-partial-path] - 巻き込まれないことを見る
+        try:
+            expired, duration = self.start(tmp_path, env, ending, 2)
+            assert expired
+            assert duration < 10
+            wait_until(lambda: not any(map(is_running, self.pids(tmp_path))))
+            assert outsider.poll() is None
+        finally:
+            outsider.kill()
+            _ = outsider.wait()
+        lines = (tmp_path / "out" / "transcript.jsonl").read_text(encoding="utf-8").splitlines()
+        assert [(parse_object(line) or {})["event"] for line in lines] == [{"type": "system"}]
+
+    def test_reads_everything_before_the_end(self, tmp_path: Path, env: dict[str, str]) -> None:
+        ending = "child.kill(); bystander.kill(); sys.stdout.write('{\"a\": \"' + 'あ' * 100000 + '\"}\\nbroken')"
+        assert not self.start(tmp_path, env, ending, 30)[0]
+        lines = (tmp_path / "out" / "transcript.jsonl").read_text(encoding="utf-8").splitlines()
+        events = [(parse_object(line) or {})["event"] for line in lines]
+        assert events == [{"type": "system"}, {"a": "あ" * 100000}, None]
+
+    def test_does_not_start_after_an_interruption(self, tmp_path: Path, env: dict[str, str]) -> None:
+        stop = threading.Event()
+        stop.set()
+        with pytest.raises(EvalError, match="中断"):
+            _ = self.start(tmp_path, env, "", 30, stop)
+        assert not (tmp_path / "pids").exists()
+
+    @pytest.mark.usefixtures("repo")
+    @pytest.mark.parametrize("prompt", ["gh --version", "3 行"])
+    def test_ctrl_c_leaves_no_process(self, tmp_path: Path, env: dict[str, str], prompt: str) -> None:
+        """自己点検と試行のどちらの途中で Ctrl-C を押しても、起動したものを残さない."""
+        source = FAKE_CLAUDE.read_text(encoding="utf-8")
+        marker = '    emit(\n        type="system",'
+        holder = HOLDER.format(ending="time.sleep(60)").replace("sys.argv[1]", repr(str(tmp_path / "pids")))
+        assert marker in source
+        replace_claude(
+            env, source.replace(marker, f"    if {prompt!r} in sys.argv[2]:\n        exec({holder!r}, {{}})\n{marker}")
+        )
+
+        def interrupt() -> None:
+            wait_until((tmp_path / "pids").exists)
+            signal.pthread_kill(threading.main_thread().ident or 0, signal.SIGINT)
+
+        thread = threading.Thread(target=interrupt)
+        thread.start()
+        started = time.monotonic()
+        with pytest.raises(KeyboardInterrupt):
+            _ = pr_text_eval.main(["--tasks", "negative-read", "--runs", "1", "--conditions", "none"], env)
+        thread.join()
+        assert time.monotonic() - started < 40
+        wait_until(lambda: not any(map(is_running, self.pids(tmp_path))))
 
 
 class TestFetchText:

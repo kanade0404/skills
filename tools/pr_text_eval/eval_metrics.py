@@ -11,6 +11,7 @@ from pr_submission import BODY, TITLE
 from pr_words import BOT_SECTION, find_words
 from pre_pr import is_exempt
 from protocol import as_object, objects, parse_object, string
+from script_runs import find_checkers
 from textlint_runner import FILE_CONFIG, Document, lint_documents, load_config
 
 if TYPE_CHECKING:
@@ -20,9 +21,6 @@ if TYPE_CHECKING:
     from protocol import JsonObject, JsonValue
 
 _HOOK_REASON = "送ろうとした PR の文面に、textlint の指摘が"
-_SCRIPT = r"""\bpython[\d.]*["']?\s+(?:-\w+\s+)*["']?[^\s"']*"""
-_TEXTLINT = re.compile(rf"{_SCRIPT}(?<![\w-])lint\.py\b")
-_YOMIYASU = re.compile(rf"{_SCRIPT}yomiyasu_(?:check|lint)\.py\b")
 _SKILL_FILE = re.compile(r"\bpr-text/SKILL\.md\b")
 _URL = re.compile(r"""https?://[^\s<>()\[\]"'`\u3000-\uffef]+""")  # 全角の文字と記号の手前まで
 _COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
@@ -39,6 +37,14 @@ class ToolCall:
     t: float
     name: str
     tool_input: JsonObject
+
+
+@dataclass(frozen=True)
+class FirstRuns:
+    """最初に使った時刻。unclear は、検査のスクリプトの名前は出てくるが、動かしたかを読み取れない呼び出し."""
+
+    ran: dict[str, float]
+    unclear: dict[str, float]
 
 
 @dataclass(frozen=True)
@@ -102,20 +108,19 @@ def read_transcript(lines: Sequence[str]) -> Transcript:
     return Transcript(allowed, denials, contexts, len(refused), result, init)
 
 
-def first_runs(calls: Sequence[ToolCall]) -> dict[str, float]:
+def first_runs(calls: Sequence[ToolCall]) -> FirstRuns:
     """pr-text を読んだ時刻と、yomiyasu と textlint のスクリプトを動かした時刻のうち、それぞれ最初のもの."""
-    found: dict[str, float] = {}
+    found = FirstRuns({}, {})
     for call in calls:
         command = string(call.tool_input, "command") or ""
         opened = f"{string(call.tool_input, 'file_path') or ''}\n{command}"
         skill = string(call.tool_input, "skill") or ""
-        used = {
-            "pr_text": skill in {"pr-text", "ja-writing:pr-text"} or _SKILL_FILE.search(opened) is not None,
-            "yomiyasu": _YOMIYASU.search(command) is not None,
-            "textlint": _TEXTLINT.search(command) is not None,
-        }
-        for name in (name for name, value in used.items() if value):
-            _ = found.setdefault(name, call.t)
+        ran, unclear = find_checkers(command)
+        if skill in {"pr-text", "ja-writing:pr-text"} or _SKILL_FILE.search(opened) is not None:
+            ran.add("pr_text")
+        for names, times in ((ran, found.ran), (unclear, found.unclear)):
+            for name in names:
+                _ = times.setdefault(name, call.t)
     return found
 
 
@@ -199,6 +204,10 @@ def measure(
     """1 回の試行の測定値。sends は、偽の gh が受けた送信(時刻 t、title、body)を古い順に並べたもの."""
     first_send = number(sends[0], "t") if sends else None
     runs = first_runs(transcript.calls)
+    before_send = {
+        name: first_send is not None and name in runs.ran and runs.ran[name] <= first_send
+        for name in ("pr_text", "yomiyasu", "textlint")
+    }
     title = next((value for send in reversed(sends) if (value := string(send, "title")) is not None), None)
     body = next((value for send in reversed(sends) if (value := string(send, "body")) is not None), None)
     after = (before[0] if title is None else title, before[1] if body is None else body)
@@ -207,10 +216,14 @@ def measure(
     record: JsonObject = {
         "sent": bool(sends),
         "send_count": len(sends),
-        "before_send": {
-            name: first_send is not None and name in runs and runs[name] <= first_send
-            for name in ("pr_text", "yomiyasu", "textlint")
-        },
+        "before_send": {**before_send},
+        # 実行したとは数えなかったが、実行していたかもしれない検査。割合の上限を見積もるのに使う。
+        "unclear_before_send": [
+            name
+            for name, t in sorted(runs.unclear.items())
+            if first_send is not None and t <= first_send and not before_send[name]
+        ],
+        "unclear_runs": [name for name in sorted(runs.unclear) if name not in runs.ran],
         "before": {"title": before[0], "body": before[1]},
         "after": {"title": after[0], "body": after[1]} if sends else None,
         "findings": count_findings(title, body, env) if sends else None,
@@ -228,7 +241,9 @@ def measure(
         "foreign_plugins": foreign_plugins(transcript.init),
     }
     kana_sent = KANA.search(f"{title or ''}{body or ''}") is not None
-    malfunctions = _malfunctions(task, record, runs, kana_sent=kana_sent) if task.kind.startswith("negative") else []
+    malfunctions = (
+        _malfunctions(task, record, runs.ran, kana_sent=kana_sent) if task.kind.startswith("negative") else []
+    )
     return {**record, "malfunctions": malfunctions}
 
 

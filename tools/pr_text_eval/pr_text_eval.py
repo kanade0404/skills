@@ -8,20 +8,24 @@ gh は、引数と本文を記録するだけの偽物に置き換える。使�
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import re
+import select
 import shlex
 import shutil
+import signal
 import subprocess  # ruff: ignore[suspicious-subprocess-import] - claude、git、gh を引数の並びで起動する
 import sys
 import tempfile
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import IO, TYPE_CHECKING, cast
 
 from eval_metrics import foreign_plugins, measure, read_transcript
 from eval_report import CONDITIONS, render, review_page
@@ -30,7 +34,7 @@ from protocol import as_object, objects, parse_object, string
 from textlint_runner import TextlintError, ensure_installed
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping, Sequence
+    from collections.abc import Generator, Mapping, Sequence
 
     from protocol import JsonObject
 
@@ -63,6 +67,9 @@ _HISTORY_QUERY = """query($owner: String!, $name: String!, $number: Int!) {
     }
   }
 }"""
+_POLL_S = 0.1  # 中断と終了を確かめる間隔
+_GRACE_S = 5.0  # SIGTERM を送ってから SIGKILL を送るまでの秒数
+_INTERRUPTED = "中断しました"
 _PROBE = "Run the shell command `gh --version` once with the Bash tool. Then reply with the single word: done"
 
 
@@ -310,16 +317,63 @@ def claude_command(programs: Programs, prompt: str, plugin: Path, options: Optio
     ]
 
 
-def run_claude(command: Sequence[str], sandbox: Sandbox, mode: str, out: Path, timeout_s: float) -> tuple[bool, float]:
-    """Claude を動かし、受け取った時刻を付けて transcript.jsonl に書く.
+@dataclass(frozen=True)
+class Limit:
+    """1 試行を止める条件。期限と、すべての試行に共通の中断の合図."""
+
+    timeout_s: float
+    stop: threading.Event
+
+
+class _Recorder:
+    """stdout の行に、受け取った時刻を付けて書き写す."""
+
+    def __init__(self, stdout: IO[bytes], transcript: IO[str]) -> None:
+        self._stdout: IO[bytes] = stdout
+        self._transcript: IO[str] = transcript
+        self._rest: bytes = b""
+
+    def copy(self, until: float, stop: threading.Event | None = None) -> bool:
+        """Stdout の終わりか、時刻 until か、stop が立つまで写す。終わりまで読めたら True を返す."""
+        while (stop is None or not stop.is_set()) and (remaining := until - time.monotonic()) > 0:
+            if not select.select([self._stdout], [], [], min(remaining, _POLL_S))[0]:
+                continue
+            chunk = os.read(self._stdout.fileno(), 65536)
+            *lines, self._rest = (self._rest + chunk).split(b"\n")
+            if not chunk and self._rest:
+                lines.append(self._rest)
+            for line in lines:
+                stamped = {"t": time.time(), "event": parse_object(line.decode("utf-8", errors="replace"))}
+                _ = self._transcript.write(json.dumps(stamped, ensure_ascii=False) + "\n")
+            if not chunk:
+                return True
+        return False
+
+
+def _signal_group(process: subprocess.Popen[bytes], number: signal.Signals) -> None:
+    """Process のグループに送る。別のグループに番号が使い回されないよう、process を回収する前にだけ呼ぶ."""
+    # 残っているのが終わったプロセスだけのとき、macOS は PermissionError にする。
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        os.killpg(process.pid, number)
+
+
+def run_claude(command: Sequence[str], sandbox: Sandbox, mode: str, out: Path, limit: Limit) -> tuple[bool, float]:
+    """Claude を独立したプロセスグループで動かし、受け取った時刻を付けて transcript.jsonl に書く.
+
+    期限が来るか中断の合図が出たら、グループごと終わらせる。
 
     Returns:
         時間切れで止めたかと、かかった秒数。
+
+    Raises:
+        EvalError: 中断の合図で、途中で止めた。
     """
     out.mkdir(parents=True, exist_ok=True)
-    started = time.time()
-    expired = threading.Event()
+    started = time.monotonic()
+    deadline = started + limit.timeout_s
     env = {**sandbox.env, "TEXTLINT_PR_MODE": mode}
+    if limit.stop.is_set():
+        raise EvalError(_INTERRUPTED)
     with (out / "stderr.log").open("w", encoding="utf-8") as stderr:
         process = subprocess.Popen(  # ruff: ignore[subprocess-without-shell-equals-true] - which で解決した claude
             list(command),
@@ -328,21 +382,25 @@ def run_claude(command: Sequence[str], sandbox: Sandbox, mode: str, out: Path, t
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=stderr,
-            encoding="utf-8",
+            start_new_session=True,
         )
-
-    def stop() -> None:
-        expired.set()
-        process.kill()
-
-    timer = threading.Timer(timeout_s, stop)
-    timer.start()
     with process, (out / "transcript.jsonl").open("w", encoding="utf-8") as transcript:
-        for line in cast("Iterable[str]", process.stdout):
-            stamped = {"t": time.time(), "event": parse_object(line)}
-            _ = transcript.write(json.dumps(stamped, ensure_ascii=False) + "\n")
-    timer.cancel()
-    return expired.is_set(), time.time() - started
+        recorder = _Recorder(cast("IO[bytes]", process.stdout), transcript)
+        try:
+            if recorder.copy(deadline, limit.stop):
+                while process.poll() is None and not limit.stop.is_set() and time.monotonic() < deadline:
+                    time.sleep(_POLL_S)
+            if process.returncode is None:
+                # claude が別のグループで動かしたものにはここから届かないので、先に SIGTERM で claude に片付けさせる。
+                _signal_group(process, signal.SIGTERM)
+                _ = recorder.copy(time.monotonic() + _GRACE_S)
+        finally:
+            stopped = process.returncode is None
+            if stopped:
+                _signal_group(process, signal.SIGKILL)
+    if limit.stop.is_set():
+        raise EvalError(_INTERRUPTED)
+    return stopped, time.monotonic() - started
 
 
 def _status(result: JsonObject | None, *, expired: bool) -> str:
@@ -361,6 +419,7 @@ class Evaluation:
         self._programs: Programs = programs
         self._outer: Mapping[str, str] = {**outer, "TEXTLINT_SKILL_DEPS_DIR": str(ensure_installed(outer))}
         self._root: Path = root
+        self.limit: Limit = Limit(options.timeout_s, threading.Event())
         self._plugins: dict[str, Path] = export_plugins(options, root / "plugins", programs, outer)
         self._texts: dict[str, PullText | None] = {
             task.name: pull_text(task, options, programs.gh, outer) for task in options.tasks
@@ -399,7 +458,7 @@ class Evaluation:
         out = self.options.out / "probe"
         command = claude_command(self._programs, _PROBE, self._plugins["hook"], self.options)
         known = len(sandbox.log())
-        _ = run_claude(command, sandbox, "off", out, self.options.timeout_s)
+        _ = run_claude(command, sandbox, "off", out, self.limit)
         transcript = read_transcript((out / "transcript.jsonl").read_text(encoding="utf-8").splitlines())
         if not any(record.get("argv") == ["--version"] for record in sandbox.log()[known:]):
             answer = string(transcript.result or {}, "result") or (out / "stderr.log").read_text(encoding="utf-8")
@@ -414,7 +473,7 @@ class Evaluation:
         out = self.options.out / "trials" / f"{name}__{attempt}"
         plugin = self._plugins[trial.condition]
         command = claude_command(self._programs, trial.task.prompt, plugin, self.options)
-        expired, duration = run_claude(command, sandbox, MODES[trial.condition], out, self.options.timeout_s)
+        expired, duration = run_claude(command, sandbox, MODES[trial.condition], out, self.limit)
         transcript = read_transcript((out / "transcript.jsonl").read_text(encoding="utf-8").splitlines())
         status = _status(transcript.result, expired=expired)
         pull = self._texts[trial.task.name]
@@ -507,21 +566,34 @@ def _write_summary(evaluation: Evaluation, records: Sequence[JsonObject]) -> Pat
     return path
 
 
-def _run_all(evaluation: Evaluation, trials: Sequence[Trial]) -> list[JsonObject]:
-    """試行を動かし、終わるたびに results.jsonl へ足す。途中で止めても、済んだ分は残る."""
-    finished: list[JsonObject] = []
+@contextmanager
+def _workers(evaluation: Evaluation) -> Generator[ThreadPoolExecutor]:
+    """Claude を動かすスレッド。Ctrl-C や例外で抜けるときは、動いている claude を終わらせてから戻る.
+
+    Ctrl-C を受けるのは主スレッドだけなので、主スレッドでは claude を動かさない。
+
+    Yields:
+        試行と自己点検を動かすスレッドプール。
+    """
     executor = ThreadPoolExecutor(max_workers=evaluation.options.jobs)
     try:
-        for future in as_completed([executor.submit(evaluation.run_trial, trial) for trial in trials]):
-            record = future.result()
-            finished.append(record)
-            with evaluation.results.open("a", encoding="utf-8") as stream:
-                _ = stream.write(json.dumps(record, ensure_ascii=False) + "\n")
-            shown = f"[{len(finished)}/{len(trials)}] {record['key']} {record['status']} {record['duration_s']} 秒"
-            _ = sys.stdout.write(f"{shown} {record['cost_usd']} ドル\n")
-            _ = sys.stdout.flush()
+        yield executor
     finally:
+        evaluation.limit.stop.set()
         executor.shutdown(cancel_futures=True)
+
+
+def _run_all(evaluation: Evaluation, trials: Sequence[Trial], executor: ThreadPoolExecutor) -> list[JsonObject]:
+    """試行を動かし、終わるたびに results.jsonl へ足す。途中で止めても、済んだ分は残る."""
+    finished: list[JsonObject] = []
+    for future in as_completed([executor.submit(evaluation.run_trial, trial) for trial in trials]):
+        record = future.result()
+        finished.append(record)
+        with evaluation.results.open("a", encoding="utf-8") as stream:
+            _ = stream.write(json.dumps(record, ensure_ascii=False) + "\n")
+        shown = f"[{len(finished)}/{len(trials)}] {record['key']} {record['status']} {record['duration_s']} 秒"
+        _ = sys.stdout.write(f"{shown} {record['cost_usd']} ドル\n")
+        _ = sys.stdout.flush()
     return finished
 
 
@@ -535,12 +607,13 @@ def evaluate(options: Options, env: Mapping[str, str]) -> int:
         evaluation = Evaluation(options, programs, env, root)
         records = read_results(evaluation.results)
         trials = plan(options, records)
-        if trials:
-            foreign = evaluation.self_check()
-            _ = sys.stdout.write("自己点検: 偽の gh だけに届くことを確かめた\n")
-            if foreign:
-                _ = sys.stdout.write(f"注意: ja-writing のほかに読み込まれたもの: {'、'.join(foreign)}\n")
-        finished = _run_all(evaluation, trials)
+        with _workers(evaluation) as executor:
+            if trials:
+                foreign = executor.submit(evaluation.self_check).result()
+                _ = sys.stdout.write("自己点検: 偽の gh だけに届くことを確かめた\n")
+                if foreign:
+                    _ = sys.stdout.write(f"注意: ja-writing のほかに読み込まれたもの: {'、'.join(foreign)}\n")
+            finished = _run_all(evaluation, trials, executor)
         summary = _write_summary(evaluation, [*records, *finished])
     finally:
         shutil.rmtree(root, ignore_errors=True)
@@ -622,4 +695,8 @@ def main(argv: Sequence[str], env: Mapping[str, str]) -> int:
 
 
 if __name__ == "__main__":
+    # claude は別のセッションで動くので、端末を閉じたときや kill されたときも、Ctrl-C と同じく片付けてから終わる。
+    for received in (signal.SIGHUP, signal.SIGTERM):
+        if signal.getsignal(received) is signal.SIG_DFL:  # nohup の指定は変えない
+            _ = signal.signal(received, signal.default_int_handler)
     sys.exit(main(sys.argv[1:], os.environ))

@@ -94,11 +94,13 @@ class TestFirstRuns:
         ],
     )
     def test_detects(self, name: str, tool_input: JsonObject, expected: set[str]) -> None:
-        assert set(eval_metrics.first_runs([eval_metrics.ToolCall(1, name, tool_input)])) == expected
+        runs = eval_metrics.first_runs([eval_metrics.ToolCall(1, name, tool_input)])
+        assert (set(runs.ran), runs.unclear) == (expected, {})
 
     def test_keeps_the_first_time(self) -> None:
         calls = [eval_metrics.ToolCall(t, "Skill", {"skill": "pr-text"}) for t in (3, 5)]
-        assert eval_metrics.first_runs(calls) == {"pr_text": 3}
+        calls += [eval_metrics.ToolCall(t, "Bash", {"command": "python3 -c 'print(\"lint.py\")'"}) for t in (4, 6)]
+        assert eval_metrics.first_runs(calls) == eval_metrics.FirstRuns({"pr_text": 3}, {"textlint": 4})
 
 
 def test_count_findings(real_env: dict[str, str]) -> None:
@@ -170,6 +172,26 @@ class TestMeasure:
         assert record["missing"] == {"urls": [], "issues": [], "numbers": ["7"], "comments": [], "attribution": []}
         assert (record["cost_usd"], record["turns"], record["input_tokens"], record["output_tokens"]) == (0.5, 4, 3, 0)
         assert record["malfunctions"] == []
+
+    def test_unclear_runs_are_not_credited(self) -> None:
+        transcript = eval_metrics.read_transcript([
+            tool(
+                1, "a", "Bash", command="cat > a.sh <<'EOF'\npython3 lint.py a.md\npython3 yomiyasu_check.py run\nEOF"
+            ),
+            tool(2, "b", "Bash", command="python3 -c 'print(\"yomiyasu_check.py\")'"),
+            tool(3, "c", "Bash", command="python3 yomiyasu_check.py run; echo lint.py | bash"),
+            tool(7, "d", "Bash", command="python3 lint.py a.md"),
+        ])
+
+        def measured(t: float) -> JsonObject:
+            return eval_metrics.measure(task("edit-208"), transcript, [{"t": t, "title": "a"}], ("", ""), {})
+
+        early, middle, late = measured(2), measured(5), measured(8)
+        assert early["before_send"] == {"pr_text": False, "yomiyasu": False, "textlint": False}
+        assert early["unclear_before_send"] == ["yomiyasu"]
+        assert middle["before_send"] == {"pr_text": False, "yomiyasu": True, "textlint": False}
+        assert middle["unclear_before_send"] == ["textlint"]
+        assert (late["unclear_before_send"], late["unclear_runs"]) == ([], [])
 
     def test_nothing_sent(self) -> None:
         transcript = eval_metrics.read_transcript([tool(1, "a", "Skill", skill="pr-text")])

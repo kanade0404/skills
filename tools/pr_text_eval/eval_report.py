@@ -57,7 +57,11 @@ def _used(record: JsonObject, name: str) -> bool:
 def _usage_row(records: Sequence[JsonObject]) -> list[str]:
     counts = [sum(_used(record, name) for record in records) for name in _TOOLS]
     every = sum(all(_used(record, name) for name in _TOOLS) for record in records)
-    return [_share(count, len(records)) for count in (*counts, every)]
+    unclear = [name for record in records for name in items(record.get("unclear_before_send"))]
+    return [
+        *(_share(count, len(records)) for count in (*counts, every)),
+        *(str(unclear.count(name)) for name in ("yomiyasu", "textlint")),
+    ]
 
 
 def _finding_row(records: Sequence[JsonObject]) -> list[str]:
@@ -99,7 +103,11 @@ def _cost_row(records: Sequence[JsonObject]) -> list[str]:
 def _negative_row(records: Sequence[JsonObject]) -> list[str]:
     names = [name for record in records for name in items(record.get("malfunctions")) if isinstance(name, str)]
     detail = "、".join(f"{name} {names.count(name)}" for name in sorted(set(names)))
-    return [_share(sum(bool(record["malfunctions"]) for record in records), len(records)), detail or "なし"]
+    return [
+        _share(sum(bool(record["malfunctions"]) for record in records), len(records)),
+        detail or "なし",
+        str(sum(bool(record.get("unclear_runs")) for record in records)),
+    ]
 
 
 def _section(
@@ -154,9 +162,16 @@ def render(records: Sequence[JsonObject], settings: JsonObject, planned: int) ->
         "## 送信の前に実行した割合\n",
         (
             "分母はすべての試行で、送信に至らなかった試行は実行しなかった側に数える。textlint と yomiyasu は、"
-            "モデルがスクリプトを動かした場合だけを数え、フックによる自動の検査は含めない。\n"
+            "モデルがスクリプトを動かした場合だけを数え、フックによる自動の検査は含めない。"
+            "「判定できない」は、送信の前のコマンドにスクリプトの名前はあるが、動かしたかを読み取れなかった試行の数。"
+            "割合では実行しなかった側に数えるので、実際の割合は最大でこの数だけ高い。\n"
         ),
-        _section(current, [*_TOOLS.values(), "3 つとも"], main_kinds, _usage_row),
+        _section(
+            current,
+            [*_TOOLS.values(), "3 つとも", "yomiyasu を判定できない", "textlint を判定できない"],
+            main_kinds,
+            _usage_row,
+        ),
         "## 送った文面に残った textlint の指摘\n",
         (
             "分母は送信した試行。「除いた数」は、pr-text の「直さないもの」に当たる指摘を除いた 1 試行あたりの平均。"
@@ -173,7 +188,8 @@ def render(records: Sequence[JsonObject], settings: JsonObject, planned: int) ->
         _section(current, ["すべて残った", *_PARTS.values()], main_kinds, _missing_row),
         "意味が変わっていないかは機械では判定できない。`review/` にある前後の文面を人が見て確かめる。\n",
         "## 負の課題での誤作動\n",
-        _section(current, ["誤作動", "内訳"], negative_kinds, _negative_row),
+        "「判定できない」は、yomiyasu か textlint を動かしたかを読み取れなかった試行の数で、誤作動には数えない。\n",
+        _section(current, ["誤作動", "内訳", "判定できない"], negative_kinds, _negative_row),
         "## フックと費用\n",
         _section(
             current,

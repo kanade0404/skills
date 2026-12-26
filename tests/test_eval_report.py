@@ -38,13 +38,14 @@ RECORDS = [
         "edit",
         "hook",
         before_send={"pr_text": True, "yomiyasu": False, "textlint": True},
+        unclear_before_send=["yomiyasu"],
         missing={"urls": ["x", "y"], "numbers": ["1"]},
         cost_usd=1,
     ),
     record("c", "edit", "hook", status="timeout", sent=False, before_send={}, findings=None, missing=None),
     record("d", "edit", "hook", sent=False, before_send={}, findings=None, missing=None),
     record("e", "negative-unrelated", "hook", malfunctions=["x", "y"], sent=False, foreign_plugins=["other@market"]),
-    record("f", "negative-unrelated", "hook", malfunctions=["x"], sent=False),
+    record("f", "negative-unrelated", "hook", malfunctions=["x"], sent=False, unclear_runs=["textlint"]),
 ]
 
 
@@ -62,7 +63,7 @@ class TestRender:
         assert "失敗してやり直した記録は 1 件" in self.TEXT
 
     def test_usage_counts_every_trial(self) -> None:
-        expected = "| 編集 | スキルとフック | 2/4 (50%) | 1/4 (25%) | 2/4 (50%) | 1/4 (25%) |"
+        expected = "| 編集 | スキルとフック | 2/4 (50%) | 1/4 (25%) | 2/4 (50%) | 1/4 (25%) | 1 | 0 |"
         assert rows(self.TEXT, "送信の前に実行した割合", "編集")[2] == expected
 
     def test_findings(self) -> None:
@@ -74,7 +75,7 @@ class TestRender:
         assert rows(self.TEXT, "残るはずの部分", "編集")[2] == expected
 
     def test_negative(self) -> None:
-        expected = "| PR を送らない作業 | スキルとフック | 2/2 (100%) | x 2、y 1 |"
+        expected = "| PR を送らない作業 | スキルとフック | 2/2 (100%) | x 2、y 1 | 1 |"
         assert rows(self.TEXT, "負の課題での誤作動", "PR を送らない作業")[2] == expected
 
     def test_cost(self) -> None:
