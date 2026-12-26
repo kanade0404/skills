@@ -64,7 +64,7 @@ ignore = [
 
 [tool.ruff.lint.isort]
 # スクリプトとテストの共通部品は pythonpath に入れて import する。
-known-first-party = ["textlint_runner", "post_edit", "stop", "session_start", "lint", "protocol", "vendor_skill", "vendored_paths", "support", "coderabbit_gate", "review_learning"]
+known-first-party = ["textlint_runner", "post_edit", "pre_pr", "pr_submission", "pr_words", "shell_command", "stop", "session_start", "lint", "protocol", "vendor_skill", "vendored_paths", "support", "eval_metrics", "eval_report", "eval_tasks", "fake_gh", "pr_text_eval", "script_runs", "coderabbit_gate", "review_learning"]
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"
@@ -103,7 +103,7 @@ enable_error_code = [
   "unused-awaitable",
   "unused-ignore",
 ]
-mypy_path = ["plugins/ja-writing/skills/textlint/scripts", "plugins/productivity/scripts", "tools", "tests"]
+mypy_path = ["plugins/ja-writing/skills/textlint/scripts", "plugins/productivity/scripts", "tools", "tools/pr_text_eval", "tests"]
 files = ["plugins/ja-writing/skills/textlint/scripts", "plugins/productivity/scripts", "tools", "tests"]
 explicit_package_bases = true
 
@@ -111,13 +111,13 @@ explicit_package_bases = true
 pythonVersion = "3.9"
 typeCheckingMode = "all"
 include = ["plugins/ja-writing/skills/textlint/scripts", "plugins/productivity/scripts", "tools", "tests"]
-extraPaths = ["plugins/ja-writing/skills/textlint/scripts", "plugins/productivity/scripts", "tools", "tests"]
+extraPaths = ["plugins/ja-writing/skills/textlint/scripts", "plugins/productivity/scripts", "tools", "tools/pr_text_eval", "tests"]
 reportImplicitStringConcatenation = false # ruff のフォーマッタと衝突する
 
 [tool.pytest.ini_options]
 minversion = "8.0"
 testpaths = ["tests"]
-pythonpath = ["plugins/ja-writing/skills/textlint/scripts", "plugins/productivity/scripts", "tools", "tests"]
+pythonpath = ["plugins/ja-writing/skills/textlint/scripts", "plugins/productivity/scripts", "tools", "tools/pr_text_eval", "tests"]
 addopts = [
   "--strict-config",
   "--strict-markers",

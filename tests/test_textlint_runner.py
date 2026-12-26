@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import json
+import subprocess  # ruff: ignore[suspicious-subprocess-import] - 中断したときに bun が止まるかを確かめる
 from typing import TYPE_CHECKING
 
 import pytest
 
-from support import AI_LIKE, write_executable
+from protocol import as_object
+from support import AI_LIKE, MIXED_LIST, PLAIN, POLITE, write_executable
 from textlint_runner import (
     CHAT_CONFIG,
     FILE_CONFIG,
@@ -16,6 +18,7 @@ from textlint_runner import (
     choose_file_config,
     deps_dir,
     ensure_installed,
+    for_pull_request,
     installed,
     lint_documents,
     load_config,
@@ -23,6 +26,8 @@ from textlint_runner import (
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from protocol import JsonObject, JsonValue
 
 FAKE_BUN = """
 import os, pathlib, sys
@@ -196,6 +201,25 @@ class TestLintDocumentsFailures:
         with pytest.raises(TextlintError, match=r"1\.3 以上"):
             _ = lint_documents([], config=Config({}, "t"), env=fake_env(tmp_path, FAKE_BUN_VERSION=version))
 
+    def test_interrupted(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """期限のない呼び出し(lint.py など)でも、中断したら bun を止める."""
+        stopped: list[int] = []
+        kill = subprocess.Popen[str].kill
+
+        def communicate(*_arguments: object, **_options: object) -> None:
+            raise KeyboardInterrupt
+
+        def record(process: subprocess.Popen[str]) -> None:
+            stopped.append(process.pid)
+            kill(process)
+
+        monkeypatch.setattr(subprocess.Popen, "communicate", communicate)
+        monkeypatch.setattr(subprocess.Popen, "kill", record)
+        _ = write_executable(tmp_path, "bun", "import time; time.sleep(30)")
+        with pytest.raises(KeyboardInterrupt):
+            _ = lint_documents([Document("a.md", "a")], config=load_config(FILE_CONFIG), env={"PATH": str(tmp_path)})
+        assert len(stopped) == 1
+
     def test_runner_fails(self, tmp_path: Path) -> None:
         with pytest.raises(TextlintError, match="runner failed"):
             _ = lint_documents([], config=Config({}, "t"), env=fake_env(tmp_path, FAKE_RUNNER_CODE="1"))
@@ -225,3 +249,46 @@ class TestLintDocumentsFailures:
         assert [len(result.messages) for result in report.results] == [1, 0]
         assert not report.results[1].file_path
         assert report.ignored == ("x",)
+
+
+class TestForPullRequest:
+    LIST_IN_POLITE_BODY: str = "これは設定の一覧です。\n\n- 表は変更の対象である。\n"
+
+    @pytest.mark.parametrize(
+        ("text", "usual", "pull_request"),
+        [
+            (POLITE, 1, 0),
+            (PLAIN, 1, 0),
+            (LIST_IN_POLITE_BODY, 0, 0),
+            ("これは設定の一覧です。\n\n- 設定の追加\n- 画面の削除\n", 0, 0),
+            ("これは設定の一覧である。\n\n- 設定の追加\n- 画面の削除\n", 1, 0),
+            (MIXED_LIST, 1, 1),
+            ("これは設定の一覧です。\n\n表は変更の対象である。\n", 1, 1),
+        ],
+    )
+    def test_keeps_the_style_of_the_text(
+        self, text: str, usual: int, pull_request: int, real_env: dict[str, str]
+    ) -> None:
+        def count(config: Config) -> int:
+            (result,) = lint_documents([Document("a.md", text)], config=config, env=real_env).results
+            assert {message.rule_id for message in result.messages} <= {"ja-technical-writing/no-mix-dearu-desumasu"}
+            return len(result.messages)
+
+        config = load_config(FILE_CONFIG)
+        assert (count(config), count(for_pull_request(config))) == (usual, pull_request)
+
+    def test_project_config(self) -> None:
+        def rules(setting: JsonValue) -> JsonValue:
+            data: JsonObject = {"filters": {}, "rules": {"textlint-rule-preset-ja-technical-writing": setting, "x": 1}}
+            config = for_pull_request(Config(data, "s"))
+            assert (config.data["filters"], config.source) == ({}, "s")
+            changed = as_object(config.data["rules"]) or {}
+            assert changed["x"] == 1
+            return changed["textlint-rule-preset-ja-technical-writing"]
+
+        assert rules(setting=True) == {"no-mix-dearu-desumasu": True}
+        assert rules({"max-ten": False}) == {"no-mix-dearu-desumasu": True, "max-ten": False}
+        assert rules(setting=False) is False
+        explicit: JsonObject = {"no-mix-dearu-desumasu": {"preferInList": "である"}}
+        assert rules(explicit) == explicit
+        assert for_pull_request(Config({}, "s")).data == {"rules": {}}

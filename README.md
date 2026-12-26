@@ -77,10 +77,11 @@ npx skills add kanade0404/skills
 
 ## ja-writing
 
-日本語の文章を検査、推敲するプラグイン。次の 2 つのスキルとフックを含む。
+日本語の文章を検査、推敲するプラグイン。次の 3 つのスキルとフックを含む。
 
 - `textlint`: textlint で `.md`・`.txt` を検査し、指摘を直す
 - `yomiyasu`: AI が書いた日本語を、意味を保ったまま読みやすく直す（[nanaism/yomiyasu](https://github.com/nanaism/yomiyasu)の写し）
+- `pr-text`: PR を作るときと、題名か本文を編集するときに、送る前の文面へ yomiyasu と textlint をかける
 
 textlint には次のルールを同梱している。フィルタは comments と allowlist を有効にしている。
 
@@ -96,9 +97,12 @@ Claude Code と Codex では、次のフックが動く。括弧の中は Claude
 | --- | --- | --- |
 | SessionStart | 依存を入れ、文章の規約（`config/guidelines.md`）を文脈に渡す | `TEXTLINT_SESSION_CONTEXT`（`session_context`） |
 | PostToolUse | エージェントが書き換えた `.md`・`.txt` を検査し、指摘を返す | `TEXTLINT_HOOK_MODE`（`hook_mode`）: `block`・`warn`・`off` |
+| PreToolUse | PR の題名と本文を、送る前に検査する。指摘があれば送信を止める | `TEXTLINT_PR_MODE`（`pr_mode`）: `block`・`warn`・`off` |
 | Stop | ターンの最後の答えを検査する。既定では利用者にだけ表示する | `TEXTLINT_STOP_MODE`（`stop_mode`）: `notify`・`block`・`off` |
 
 かなを含まない本文は検査しない。規約は数百トークンで、セッションの開始、`/clear`、compact のたびに1回だけ入る。
+
+PreToolUse は、`gh pr create`、`gh pr edit`、`gh api` での `pulls` への POST と PATCH を検査する。MCP ツールは `create_pull_request` と `update_pull_request` を検査する。GraphQL での送信と、`bash -c` やスクリプトの中からの送信は見つけられない。見るのは送る文面だけなので、本文だけを編集するとき、今の題名に残る言葉は指摘しない。止めたあとに同じ文面を同じセッションで再送すると、誤検知とみなして通す。ただし、辞書 `config/pr-words.yml` にある使わない言葉は、再送しても止める。変数や `--fill` を使うなどして送られる中身を読めないときは、一度止めて、読める形での送り直しを求める。同じコマンドをもう一度送れば、検査していないと伝えて通す。textlint を動かせないときも、そう伝えて通す。Codex でも同じ形の入出力で動くはずだが、実機では確かめていない。Cursor では動かない。
 
 ### 設定ファイル
 
@@ -184,5 +188,11 @@ CI と同じ検査は次のとおり。
 | 全体 | `uv run ast-grep test --skip-snapshot-tests` と `uv run ast-grep scan ...`（引数は `.github/workflows/ci.yml`） | レビューの指摘から昇格させた `harness/ast-grep/review-rules/` の規則 |
 
 ruff と oxlint で外したルールは、それぞれ `pyproject.toml` と `.oxlintrc.json` に理由を書いている。上流から写したスキルは手を加えないので検査しない。
+
+`pr-text` スキルと PreToolUse フックの効果は、`tools/pr_text_eval/run.sh` で測る。ログイン済みの Claude Code をヘッドレスで動かし、「なし」「スキルだけ」「スキルとフック」の 3 条件を同じ課題で比べる。`gh` は記録するだけの偽物に置き換えるので、GitHub には書き込まない。結果は `.verify-evidence/pr-text-eval/` に残る。PR の文面が入るので、コミットしない。
+
+```
+tools/pr_text_eval/run.sh --id first --model sonnet --runs 5
+```
 
 PR のチェックは、`.github/workflows/automerge-gate.yml` の[pkgdeps/automerge-gate](https://github.com/pkgdeps/automerge-gate)で 1 つのチェック `automerge-gate/all-passed` にまとめる。リポジトリが公開でフォークからの PR を受けるので、public モードで動かす。CodeRabbit のチェックはレビューしなくても skipped や neutral で通るので集約から除き、レビューの確認は productivity の `coderabbit-review-gate` で行う。コメントで動く `claude.yml` もコミットの検査ではないので除いている。

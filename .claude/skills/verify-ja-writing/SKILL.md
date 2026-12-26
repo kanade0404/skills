@@ -1,12 +1,12 @@
 ---
 name: verify-ja-writing
-description: ja-writing プラグイン（Claude Code のフック 3 つと textlint・yomiyasu スキル）を、利用者と同じ経路で動かして証拠を残す検証スキル。フックやスキルの変更を実機で確かめるとき、「プラグインが動くか確かめて」と頼まれたときに使う。ヘッドレスの claude -p にこのチェックアウトのプラグインを読ませ、隔離した作業ディレクトリで駆動する。
+description: ja-writing プラグイン（Claude Code のフック 4 つと textlint・yomiyasu スキル）を、利用者と同じ経路で動かして証拠を残す検証スキル。フックやスキルの変更を実機で確かめるとき、「プラグインが動くか確かめて」と頼まれたときに使う。ヘッドレスの claude -p にこのチェックアウトのプラグインを読ませ、隔離した作業ディレクトリで駆動する。
 ---
 
 # verify-ja-writing
 
 このリポジトリの主な製品は `plugins/ja-writing` のプラグインだ。利用者は Claude Code にプラグインを入れ、日本語の Markdown を書かせる。
-するとフックが動き、セッションの開始で規約を渡し、編集のあとで textlint をかけ、ターンの終わりに答えを検査する。
+するとフックが動き、セッションの開始で規約を渡し、編集のあとと PR を送る前に textlint をかけ、ターンの終わりに答えを検査する。
 このスキルは、その経路をヘッドレスの Claude Code で再現し、フックの出力と結果のファイルを証拠として残す。
 
 `plugins/productivity` の handoff は文章だけのスキルで、実行するコードを持たないので対象にしない。
@@ -107,6 +107,7 @@ export RUN_ID=$(date +%Y%m%d-%H%M%S)
 .claude/skills/verify-ja-writing/scripts/verify.sh hook post-edit
 .claude/skills/verify-ja-writing/scripts/verify.sh hook session-start
 .claude/skills/verify-ja-writing/scripts/verify.sh hook stop
+.claude/skills/verify-ja-writing/scripts/verify.sh hook pre-pr
 .claude/skills/verify-ja-writing/scripts/verify.sh lint
 .claude/skills/verify-ja-writing/scripts/verify.sh lint --fix
 .claude/skills/verify-ja-writing/scripts/verify.sh yomiyasu
