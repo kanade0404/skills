@@ -1,0 +1,11 @@
+{
+  "productivity-subagent-reminder": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "python3 -B ./scripts/subagent_reminder.py --host antigravity session-start",
+        "timeout": 10
+      }
+    ]
+  }
+}

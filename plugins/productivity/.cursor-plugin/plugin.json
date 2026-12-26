@@ -7,5 +7,6 @@
   "repository": "https://github.com/kanade0404/skills",
   "license": "MIT",
   "keywords": ["handoff", "productivity", "subagent", "coderabbit", "code-review"],
-  "skills": "./skills/"
+  "skills": "./skills/",
+  "hooks": "./hooks/cursor/hooks.json"
 }

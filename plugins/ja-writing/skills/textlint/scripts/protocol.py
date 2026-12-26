@@ -5,10 +5,36 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, TypedDict, Union, cast
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from typing_extensions import TypeAlias
 
 JsonValue: TypeAlias = Union[str, int, float, bool, "list[JsonValue]", "dict[str, JsonValue]", None]
 JsonObject: TypeAlias = "dict[str, JsonValue]"
+Host: TypeAlias = Literal["claude", "codex", "cursor", "antigravity"]
+
+_HOST_BY_NAME: dict[str, Host] = {
+    "claude": "claude",
+    "codex": "codex",
+    "cursor": "cursor",
+    "antigravity": "antigravity",
+}
+_ANTIGRAVITY_PATH_KEYS = ("Path", "TargetFile", "file_path", "path")
+
+
+def parse_host(args: Sequence[str]) -> Host:
+    iterator = iter(args)
+    for arg in iterator:
+        flag, sep, value = arg.partition("=")
+        if flag != "--host":
+            continue
+        raw = value if sep else next(iterator, "")
+        host = _HOST_BY_NAME.get(raw)
+        if host is None:
+            msg = f"未対応のホストです: {raw}"
+            raise ValueError(msg)
+        return host
+    return "claude"
 
 
 def loads(text: str) -> JsonValue:
@@ -44,11 +70,27 @@ def integer(fields: JsonObject, key: str) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
+def _first_string(value: JsonValue) -> str | None:
+    for item in items(value):
+        if isinstance(item, str) and item:
+            return item
+    return None
+
+
+def _first_string_field(fields: JsonObject, keys: tuple[str, ...]) -> str | None:
+    for key in keys:
+        value = string(fields, key)
+        if value is not None:
+            return value
+    return None
+
+
 @dataclass(frozen=True)
 class ToolUseInput:
     cwd: str | None
     file_path: str | None
     command: str | None
+    workspace_dir: str | None = None
 
 
 def parse_tool_use(text: str) -> ToolUseInput | None:
@@ -56,13 +98,21 @@ def parse_tool_use(text: str) -> ToolUseInput | None:
     if not payload:
         return None
     tool_input = as_object(payload.get("tool_input")) or {}
+    tool_call_args = as_object((as_object(payload.get("toolCall")) or {}).get("args")) or {}
     command = tool_input.get("command")
     if isinstance(command, list):
         command = "\n".join(str(part) for part in command)
+    file_path = (
+        string(tool_input, "file_path")
+        or string(payload, "file_path")
+        or _first_string_field(tool_call_args, _ANTIGRAVITY_PATH_KEYS)
+    )
+    workspace_dir = _first_string(payload.get("workspace_roots")) or _first_string(payload.get("workspacePaths"))
     return ToolUseInput(
         cwd=string(payload, "cwd"),
-        file_path=string(tool_input, "file_path"),
+        file_path=file_path,
         command=command if isinstance(command, str) else None,
+        workspace_dir=workspace_dir,
     )
 
 
@@ -71,16 +121,25 @@ class StopInput:
     last_assistant_message: str | None
     transcript_path: str | None
     stop_hook_active: bool
+    loop_count: int = 0
+    status: str | None = None
+    continuation_active: bool = False
+    termination_reason: str | None = None
 
 
 def parse_stop(text: str) -> StopInput | None:
     payload = parse_object(text)
     if not payload:
         return None
+    loop_count = integer(payload, "loop_count")
     return StopInput(
         last_assistant_message=string(payload, "last_assistant_message"),
-        transcript_path=string(payload, "transcript_path"),
+        transcript_path=string(payload, "transcript_path") or string(payload, "transcriptPath"),
         stop_hook_active=payload.get("stop_hook_active") is True,
+        loop_count=loop_count if loop_count is not None else 0,
+        status=string(payload, "status"),
+        continuation_active=payload.get("continuationActive") is True,
+        termination_reason=string(payload, "terminationReason"),
     )
 
 
@@ -94,12 +153,17 @@ def parse_transcript_line(line: str) -> TranscriptEntry | None:
     entry = parse_object(line)
     if entry is None:
         return None
+    entry_type = string(entry, "type") or string(entry, "role")
+    if entry_type in {"USER_INPUT", "PLANNER_RESPONSE"}:
+        role = "user" if entry_type == "USER_INPUT" else "assistant"
+        text = string(entry, "content")
+        return TranscriptEntry(role=role, texts=(text,) if text is not None else ())
     content = (as_object(entry.get("message")) or {}).get("content")
     if isinstance(content, str):
         texts: tuple[str, ...] = (content,)
     else:
         texts = tuple(string(block, "text") or "" for block in objects(content) if string(block, "type") == "text")
-    return TranscriptEntry(role=string(entry, "type"), texts=texts)
+    return TranscriptEntry(role=entry_type, texts=texts)
 
 
 class BlockOutput(TypedDict):
@@ -127,3 +191,39 @@ class SessionStartContext(TypedDict):
 
 class SessionStartOutput(TypedDict):
     hookSpecificOutput: SessionStartContext
+
+
+class CursorContextOutput(TypedDict):
+    additional_context: str
+
+
+class CursorFollowupOutput(TypedDict):
+    followup_message: str
+
+
+class AntigravitySystemMessage(TypedDict):
+    systemMessage: str
+
+
+class AntigravityInjectStep(TypedDict):
+    systemMessage: AntigravitySystemMessage
+
+
+class AntigravitySessionStartOutput(TypedDict):
+    injectSteps: list[AntigravityInjectStep]
+
+
+class AntigravityPostToolUseOutput(TypedDict):
+    overwriteResult: str
+
+
+class AntigravityContinueOutput(TypedDict):
+    decision: Literal["continue"]
+    reason: str
+
+
+SessionStartPayload: TypeAlias = Union[SessionStartOutput, CursorContextOutput, AntigravitySessionStartOutput]
+PostToolUsePayload: TypeAlias = Union[
+    BlockOutput, PostToolUseContextOutput, CursorContextOutput, AntigravityPostToolUseOutput
+]
+StopPayload: TypeAlias = Union[BlockOutput, SystemMessageOutput, CursorFollowupOutput, AntigravityContinueOutput]

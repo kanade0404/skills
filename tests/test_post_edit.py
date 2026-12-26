@@ -2,17 +2,21 @@ from __future__ import annotations
 
 import json
 import os
+import sys
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
 
 import post_edit
-from protocol import parse_object, parse_tool_use
+from protocol import as_object, objects, parse_object, parse_tool_use, string
 from support import AI_LIKE, CLEAN, set_stdin
 from textlint_runner import DocumentResult, Message, Report
 
 if TYPE_CHECKING:
-    from pathlib import Path
+    from protocol import Host
+
+PLUGIN_DIR = Path(__file__).resolve().parent.parent / "plugins" / "ja-writing"
 
 
 def payload(cwd: Path, tool_input: object) -> str:
@@ -87,10 +91,21 @@ class TestFormatMessages:
 
 
 @pytest.mark.parametrize(
-    ("mode", "key"), [("block", "decision"), ("warn", "hookSpecificOutput"), ("other", "decision")]
+    ("host", "mode", "key"),
+    [
+        ("claude", "block", "decision"),
+        ("claude", "warn", "hookSpecificOutput"),
+        ("claude", "other", "decision"),
+        ("codex", "block", "decision"),
+        ("codex", "warn", "hookSpecificOutput"),
+        ("cursor", "block", "additional_context"),
+        ("cursor", "warn", "additional_context"),
+        ("antigravity", "block", "overwriteResult"),
+        ("antigravity", "warn", "overwriteResult"),
+    ],
 )
-def test_build_output(mode: str, key: str) -> None:
-    assert key in post_edit.build_output(["x"], mode)
+def test_build_output(host: Host, mode: str, key: str) -> None:
+    assert key in post_edit.build_output(["x"], mode, host)
 
 
 class TestRun:
@@ -144,8 +159,104 @@ class TestRun:
         stdout, _stderr = post_edit.run(json.dumps({"cwd": 1, "tool_input": {"file_path": "a.md"}}), real_env)
         assert "decision" in stdout
 
+    def test_codex_uses_cwd_not_claude_env(self, tmp_path: Path, real_env: dict[str, str]) -> None:
+        other = tmp_path / "other"
+        other.mkdir()
+        _ = (tmp_path / "a.md").write_text(AI_LIKE, encoding="utf-8")
+        env = {**real_env, "CLAUDE_PROJECT_DIR": str(other)}
+        stdout, _stderr = post_edit.run(payload(tmp_path, {"file_path": "a.md"}), env, host="codex")
+        output = parse_object(stdout)
+        assert output is not None
+        assert output["decision"] == "block"
+        assert "a.md:3:1" in str(output["reason"])
+
+    @pytest.mark.parametrize("mode", ["block", "warn"])
+    def test_cursor_emits_additional_context(self, tmp_path: Path, real_env: dict[str, str], mode: str) -> None:
+        _ = (tmp_path / "a.md").write_text(AI_LIKE, encoding="utf-8")
+        stdin = json.dumps({"workspace_roots": [str(tmp_path)], "tool_input": {"file_path": "a.md"}})
+        env = {**real_env, "TEXTLINT_HOOK_MODE": mode}
+        stdout, _stderr = post_edit.run(stdin, env, host="cursor")
+        output = parse_object(stdout)
+        assert output is not None
+        assert set(output) == {"additional_context"}
+        assert "a.md:3:1" in str(output["additional_context"])
+
+    def test_cursor_project_dir_precedence_and_top_level_file_path(
+        self, tmp_path: Path, real_env: dict[str, str]
+    ) -> None:
+        other = tmp_path / "other"
+        other.mkdir()
+        _ = (tmp_path / "a.md").write_text(AI_LIKE, encoding="utf-8")
+        env = {**real_env, "CURSOR_PROJECT_DIR": str(tmp_path)}
+        stdin = json.dumps({"workspace_roots": [str(other)], "file_path": "a.md"})
+        stdout, _stderr = post_edit.run(stdin, env, host="cursor")
+        assert "additional_context" in stdout
+
+    @pytest.mark.parametrize("mode", ["block", "warn"])
+    def test_antigravity_emits_overwrite_result(self, tmp_path: Path, real_env: dict[str, str], mode: str) -> None:
+        _ = (tmp_path / "a.md").write_text(AI_LIKE, encoding="utf-8")
+        stdin = json.dumps({"cwd": str(tmp_path), "toolCall": {"args": {"Path": str(tmp_path / "a.md")}}})
+        env = {**real_env, "TEXTLINT_HOOK_MODE": mode}
+        stdout, _stderr = post_edit.run(stdin, env, host="antigravity")
+        output = parse_object(stdout)
+        assert output is not None
+        assert set(output) == {"overwriteResult"}
+        assert "a.md:3:1" in str(output["overwriteResult"])
+
+    def test_antigravity_uses_workspace_paths_fallback_and_clean_returns_empty(
+        self, tmp_path: Path, real_env: dict[str, str]
+    ) -> None:
+        _ = (tmp_path / "bad.md").write_text(AI_LIKE, encoding="utf-8")
+        _ = (tmp_path / "clean.md").write_text(CLEAN, encoding="utf-8")
+        bad_stdin = json.dumps({"workspacePaths": [str(tmp_path)], "toolCall": {"args": {"TargetFile": "bad.md"}}})
+        stdout, _stderr = post_edit.run(bad_stdin, real_env, host="antigravity")
+        assert "overwriteResult" in stdout
+
+        clean_stdin = json.dumps({"workspacePaths": [str(tmp_path)], "toolCall": {"args": {"TargetFile": "clean.md"}}})
+        assert post_edit.run(clean_stdin, real_env, host="antigravity") == ("", "")
+
 
 def test_main(capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "argv", ["post_edit.py"])
     set_stdin(monkeypatch, "not json")
     assert post_edit.main() == 0
     assert not capsys.readouterr().out
+
+
+def test_main_with_host_flag(capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "argv", ["post_edit.py", "--host", "antigravity"])
+    set_stdin(monkeypatch, "not json")
+    assert post_edit.main() == 0
+    assert not capsys.readouterr().out
+
+
+def test_hook_configs_wire_post_edit() -> None:
+    codex = parse_object((PLUGIN_DIR / "hooks" / "codex" / "hooks.json").read_text(encoding="utf-8"))
+    assert codex is not None
+    codex_hooks = as_object(codex["hooks"])
+    assert codex_hooks is not None
+    codex_group = objects(codex_hooks["PostToolUse"])[0]
+    assert string(codex_group, "matcher") == "Write|Edit|MultiEdit|apply_patch|ApplyPatch"
+    assert string(objects(codex_group["hooks"])[0], "command") == (
+        'python3 -B "${PLUGIN_ROOT}/skills/textlint/scripts/post_edit.py" --host codex'
+    )
+
+    cursor = parse_object((PLUGIN_DIR / "hooks" / "cursor" / "hooks.json").read_text(encoding="utf-8"))
+    assert cursor is not None
+    cursor_hooks = as_object(cursor["hooks"])
+    assert cursor_hooks is not None
+    cursor_entry = objects(cursor_hooks["postToolUse"])[0]
+    assert string(cursor_entry, "matcher") == "Write|Edit|StrReplace"
+    assert string(cursor_entry, "command") == "python3 -B ./skills/textlint/scripts/post_edit.py --host cursor"
+
+    antigravity = parse_object((PLUGIN_DIR / "hooks.json").read_text(encoding="utf-8"))
+    assert antigravity is not None
+    ag_spec = as_object(antigravity["ja-writing-textlint"])
+    assert ag_spec is not None
+    ag_group = objects(ag_spec["PostToolUse"])[0]
+    assert string(ag_group, "matcher") == (
+        "write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content"
+    )
+    assert string(objects(ag_group["hooks"])[0], "command") == (
+        "python3 -B ./skills/textlint/scripts/post_edit.py --host antigravity"
+    )

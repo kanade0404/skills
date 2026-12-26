@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from protocol import BlockOutput, PostToolUseContextOutput, ToolUseInput, parse_tool_use
+from protocol import parse_host, parse_tool_use
 from textlint_runner import (
     LINTABLE_EXTENSIONS,
     Document,
@@ -21,6 +21,8 @@ from textlint_runner import (
 if TYPE_CHECKING:
     from collections.abc import Mapping
     from typing import Literal
+
+    from protocol import Host, PostToolUsePayload, ToolUseInput
 
 _PATCH_PATH = re.compile(r"^\*\*\* (?:Add File|Update File|Move to): (.+)$", re.MULTILINE)
 KANA = re.compile(
@@ -37,7 +39,7 @@ _NOTHING = ("", "")
 def touched_files(tool_input: ToolUseInput) -> list[str]:
     """ツールの入力から、書き換えたファイルのパスを取り出す.
 
-    Claude Code の Write・Edit・MultiEdit は tool_input.file_path を持つ。
+    Claude Code・Cursor・Antigravity の編集ツールは file_path を持つ。
     Codex の apply_patch は tool_input.command にパッチ本文を持つので、そこからパスを拾う。
 
     Returns:
@@ -72,14 +74,24 @@ def format_messages(report: Report, project_dir: Path) -> list[str]:
     return lines
 
 
-def build_output(lines: list[str], mode: str) -> BlockOutput | PostToolUseContextOutput:
+def build_output(lines: list[str], mode: str, host: Host = "claude") -> PostToolUsePayload:
     report = f"textlint の指摘が {len(lines)} 件あります。\n" + "\n".join(lines) + "\n\n" + _INSTRUCTION
+    if host == "cursor":
+        return {"additional_context": report}
+    if host == "antigravity":
+        return {"overwriteResult": f"ファイルの編集は完了しましたが、{report}"}
     if mode == "warn":
         return {"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": report}}
     return {"decision": "block", "reason": report}
 
 
-def _project_dir(tool_use: ToolUseInput, env: Mapping[str, str]) -> Path:
+def _project_dir(tool_use: ToolUseInput, env: Mapping[str, str], host: Host) -> Path:
+    if host == "cursor":
+        return Path(env.get("CURSOR_PROJECT_DIR") or tool_use.workspace_dir or tool_use.cwd or Path.cwd())
+    if host == "antigravity":
+        return Path(tool_use.cwd or tool_use.workspace_dir or Path.cwd())
+    if host == "codex":
+        return Path(tool_use.cwd or Path.cwd())
     return Path(env.get("CLAUDE_PROJECT_DIR") or tool_use.cwd or Path.cwd())
 
 
@@ -94,12 +106,12 @@ def _documents(tool_use: ToolUseInput, project_dir: Path) -> list[Document]:
     return documents
 
 
-def run(stdin_text: str, env: Mapping[str, str]) -> tuple[str, str]:
+def run(stdin_text: str, env: Mapping[str, str], host: Host = "claude") -> tuple[str, str]:
     mode = env.get("TEXTLINT_HOOK_MODE") or env.get("CLAUDE_PLUGIN_OPTION_HOOK_MODE") or "block"
     tool_use = parse_tool_use(stdin_text)
     if mode == "off" or tool_use is None:
         return _NOTHING
-    project_dir = _project_dir(tool_use, env)
+    project_dir = _project_dir(tool_use, env, host)
     documents = _documents(tool_use, project_dir)
     if not documents:
         return _NOTHING
@@ -110,11 +122,11 @@ def run(stdin_text: str, env: Mapping[str, str]) -> tuple[str, str]:
     lines = format_messages(report, project_dir)
     if not lines:
         return _NOTHING
-    return json.dumps(build_output(lines, mode), ensure_ascii=False), ""
+    return json.dumps(build_output(lines, mode, host), ensure_ascii=False), ""
 
 
 def main() -> Literal[0]:
-    stdout, stderr = run(sys.stdin.read(), os.environ)
+    stdout, stderr = run(sys.stdin.read(), os.environ, host=parse_host(sys.argv[1:]))
     _ = sys.stdout.write(stdout)
     _ = sys.stderr.write(stderr)
     return 0

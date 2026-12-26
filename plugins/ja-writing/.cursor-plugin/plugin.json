@@ -7,5 +7,6 @@
   "repository": "https://github.com/kanade0404/skills",
   "license": "MIT",
   "keywords": ["textlint", "japanese", "writing", "lint", "markdown", "yomiyasu"],
-  "skills": "./skills/"
+  "skills": "./skills/",
+  "hooks": "./hooks/cursor/hooks.json"
 }

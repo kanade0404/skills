@@ -1,0 +1,16 @@
+{
+  "name": "productivity",
+  "version": "0.1.0",
+  "description": "会話の引き継ぎ、サブエージェントの使いどころ、CodeRabbit のレビュー対応など、作業を進めるためのスキル",
+  "author": { "name": "kanade0404" },
+  "repository": "https://github.com/kanade0404/skills",
+  "license": "MIT",
+  "keywords": ["handoff", "productivity", "subagent", "coderabbit", "code-review"],
+  "skills": "./skills/",
+  "hooks": "./hooks/codex/hooks.json",
+  "interface": {
+    "displayName": "productivity",
+    "shortDescription": "会話の引き継ぎ、サブエージェントの判断、CodeRabbit のレビュー対応を支援する",
+    "category": "Productivity"
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "ja-writing-textlint": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "python3 -B ./skills/textlint/scripts/session_start.py --host antigravity",
+        "timeout": 300
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -B ./skills/textlint/scripts/post_edit.py --host antigravity",
+            "timeout": 120
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "python3 -B ./skills/textlint/scripts/stop.py --host antigravity",
+        "timeout": 60
+      }
+    ]
+  }
+}

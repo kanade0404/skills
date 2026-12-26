@@ -1,6 +1,6 @@
 # skills
 
-エージェント向けのプラグインとスキルを置くリポジトリ。Claude Code と Codex にはプラグインとして、その他のエージェントにはスキルとして入れる。
+エージェント向けのプラグインとスキルを置くリポジトリ。Claude Code・Codex・Cursor・Antigravity にはプラグインとして、その他のエージェントにはスキルとして入れる。
 
 ## ja-writing
 
@@ -31,14 +31,20 @@ codex plugin marketplace add kanade0404/skills
 codex plugin add ja-writing@kanade0404-skills
 ```
 
-Codex は信頼していないフックを実行しない。入れたあとに `/hooks` でフックを確認して信頼する。
+Codex 向けマニフェストは `.agents/plugins/marketplace.json` と `.codex-plugin/plugin.json` に置いている。Codex は信頼していないフックを実行しない。入れたあとに `/hooks` でフックを確認して信頼する。
 
-Cursor には、プラグインとしてスキルを入れる。Customize の From GitHub Repository で `kanade0404/skills` を取り込み、プラグインを選んで入れる。Cursor 向けのマニフェストは `.cursor-plugin/` にあり、フックは含めていない。textlint のスキルを使うなら、作業するリポジトリの環境に Python 3.9 以上と bun 1.3 以上を用意する。
+Cursor には、Customize の From GitHub Repository で `kanade0404/skills` を取り込み、プラグインを選んで入れる。Cursor 向けマニフェスト（`.cursor-plugin/`）は、`hooks/cursor/hooks.json` をフックとして参照する。作業環境には Python 3.9 以上と bun 1.3 以上を用意する。
 
 プラグインで入れたスキルがクラウドエージェントに届くかは、まだ確かめていない。届かなければ、スキルを同期される `~/.cursor/skills/` にコピーで入れ、Settings → Agents → Context and Tools の Sync Skills for Cloud Agents を有効にする。
 
 ```
 npx skills add kanade0404/skills -g -a cursor --copy
+```
+
+Antigravity には、clone したリポジトリからプラグインのディレクトリを指定して入れる。Antigravity 向けマニフェスト（`.antigravity-plugin/plugin.json`）と、プラグイン直下の `hooks.json` を使う。ワークスペース全体で使うなら、`.agents/plugins.json` の `entries` に `plugins` ディレクトリを登録してもよい。
+
+```
+agy plugin install ./plugins/ja-writing
 ```
 
 Gemini CLI などのその他のエージェントには、スキルだけを次のコマンドで入れる。
@@ -49,15 +55,26 @@ npx skills add kanade0404/skills
 
 ### フック
 
-Claude Code と Codex では、次のフックが動く。括弧の中は Claude Code のプラグイン設定の名前。
+Claude Code・Codex・Cursor・Antigravity の 4 つでフックが動く。設定ファイルは次の場所に置いている。
+
+- Claude Code: `hooks/hooks.json`
+- Codex: `hooks/codex/hooks.json`
+- Cursor: `hooks/cursor/hooks.json`
+- Antigravity: `hooks.json`
 
 | フック | 内容 | 切り替え |
 | --- | --- | --- |
 | SessionStart | 依存を入れ、文章の規約（`config/guidelines.md`）を文脈に渡す | `TEXTLINT_SESSION_CONTEXT`（`session_context`） |
 | PostToolUse | エージェントが書き換えた `.md`・`.txt` を検査し、指摘を返す | `TEXTLINT_HOOK_MODE`（`hook_mode`）: `block`・`warn`・`off` |
-| Stop | ターンの最後の答えを検査する。既定では利用者にだけ表示する | `TEXTLINT_STOP_MODE`（`stop_mode`）: `notify`・`block`・`off` |
+| Stop | ターンの最後の答えを検査する | `TEXTLINT_STOP_MODE`（`stop_mode`）: `notify`・`block`・`off` |
 
-かなを含まない本文は検査しない。規約は数百トークンで、セッションの開始、`/clear`、compact のたびに1回だけ入る。
+括弧内は Claude Code のプラグイン設定（`userConfig`）を表す。Codex・Cursor・Antigravity では環境変数を使う。かなを含まない本文は検査しない。規約は数百トークンで、セッションの開始、`/clear`、compact のたびに 1 回だけ入る。
+
+エージェントごとの違いをまとめる。
+
+- Cursor のイベント名は `sessionStart`・`postToolUse`・`stop` を使う
+- `PostToolUse` は、Claude Code と Codex なら `block` モードで修正を求め、`warn` モードなら文脈へ渡す。Cursor の `postToolUse` は `additional_context` を返す。Antigravity の `PostToolUse` は、指摘があるときだけ `overwriteResult` でツール結果を置き換える。どちらも `block` と `warn` の差はない
+- Claude Code と Codex の `Stop` は、既定（`notify`）で利用者だけに表示し、`block` モードなら 1 回まで書き直させる。Cursor と Antigravity には利用者だけの通知がない。そのため `notify` モードでは何も出さず、`block` モードのときだけ 1 回まで再応答を促す
 
 ### 設定ファイル
 
@@ -82,7 +99,14 @@ Claude Code と Codex では、次のフックが動く。括弧の中は Claude
 
 入れ方は ja-writing と同じで、プラグイン名を `productivity` にする。
 
-Claude Code では、フックが `subagent-judgment` の条件を文脈に入れる。セッションの開始時（startup・resume・clear・compact のどれでも）に SessionStart のフックが短い注意を入れ、これが最初の Agent 呼び出しをカバーする。PreToolUse のフックの文脈は呼び出しの結果と一緒に届くので、2 回目以降の Agent 呼び出しを受け持つ。どちらも呼び出しは止めない。切り替えは `SUBAGENT_JUDGMENT_REMINDER`（プラグイン設定の `subagent_reminder`）で、`0`・`false`・`no`・`off` のどれかにすると入れない。フックは ja-writing と同じく `python3` コマンドで動くので、Python 3.9 以上を `python3` の名前で呼べるようにしておく。
+Claude Code・Codex・Cursor・Antigravity では、フックが `subagent-judgment` の条件を文脈へ入れる。エージェントごとのフック構成をまとめる。
+
+- Claude Code（`hooks/hooks.json`）: `SessionStart` と `PreToolUse`（`Agent|Task`）
+- Codex（`hooks/codex/hooks.json`）: `SessionStart` と `PreToolUse`（`Agent|Task|spawn_agent`）
+- Cursor（`hooks/cursor/hooks.json`）: `sessionStart` と `preToolUse`（`Task`、許可しつつ `agent_message` を渡す）
+- Antigravity（`hooks.json`）: `SessionStart` のみ（`PreToolUse` に文脈を足す仕組みがないため）
+
+セッション開始時に `SessionStart` が短い注意を入れ、最初のサブエージェント呼び出しをカバーする。`PreToolUse` は 2 回目以降の呼び出しを受け持つ。どちらも呼び出しは止めない。切り替えは `SUBAGENT_JUDGMENT_REMINDER`（Claude Code のプラグイン設定 `subagent_reminder`）で、`0`・`false`・`no`・`off` のどれかにすると入れない。フックは ja-writing と同じく `python3` コマンドで動くので、Python 3.9 以上を `python3` の名前で呼べるようにしておく。
 
 ## 上流から写したスキル
 
