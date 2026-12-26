@@ -38,4 +38,16 @@
 
 ## 戻し方
 
-`plugin.json` の `dependencies` と、marketplace の pstack の項目を消す。Antigravity 用のマニフェストは pstack に依存しないので、残してよい。
+依存だけをやめるなら、次の 3 つを直す。marketplace の pstack の項目は残るので、README の入れ方はどのツールでもそのまま使える。
+
+- `productivity` の `plugin.json` から `dependencies` を消す
+- `tests/test_manifests.py` の `test_dependencies_are_in_the_same_marketplace` の期待値を空にする
+- README の、`productivity` と一緒に pstack が入るという説明を消す
+
+marketplace からも pstack を外すなら、続けて次の 3 つを直す。
+
+- `.claude-plugin/marketplace.json` から pstack の項目を消す
+- `tests/test_manifests.py` の `NOT_IN_CURSOR` を空にする
+- README の pstack の入れ方を、cursor/plugins から直接入れる手順に変え、使うコミットの `sha` も README に書く
+
+Antigravity 用のマニフェストは pstack に依存しないので、どちらの場合も残してよい。

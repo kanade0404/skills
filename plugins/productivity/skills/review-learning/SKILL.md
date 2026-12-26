@@ -12,7 +12,8 @@ description: PR のレビュー指摘（CodeRabbit、/code-review、/security-re
 昇格させる前に `<pstack>/skills/correct/SKILL.md` を Read する。
 
 `<pstack>` は、pstack プラグインのルート（`skills/` と `docs/` があるディレクトリ）を指す。
-次の順に探し、最初に見つかったものを使う。
+次の順に探し、`docs/harness/claude-code.md` と `skills/poteto-mode/playbooks/babysit.md` の両方がある最初のものを使う。
+スキルを個別にコピーした場所にはこの 2 つがそろわないので、次の候補に進む。
 
 1. セッションのスキル一覧に pstack の `SKILL.md` のパスがあれば、そのパスから `skills/<スキル名>/SKILL.md` を除いたディレクトリ
 2. Claude Code では、`claude plugin list --json` で `id` が `pstack@` で始まり、`enabled` が `true` の項目の `installPath`
