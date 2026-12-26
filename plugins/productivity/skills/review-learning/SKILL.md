@@ -94,7 +94,8 @@ python3 <productivity>/scripts/review_learning.py report
 
 どの段でも、`harness/review-rules.json` の `rules` に 1 件足す。
 `evidence` には、記録の id、PR、コミットの SHA、fixture のパスを書く。
-足したら `sync` で `.coderabbit.yaml` と対応表を書き直す。
+足したら `sync` で CodeRabbit の設定と対応表を書き直す。
+設定は `.coderabbit.yaml`、`.coderabbit.yml`、`.coderabbit.config.ts` の順に探し、CodeRabbit が読むファイルだけを書き直す。
 `correct` が求める規則の表はこの対応表（`harness/review-rules.md`）が兼ねるので、指示ファイルには書かない。
 
 ```

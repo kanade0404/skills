@@ -21,11 +21,15 @@ if TYPE_CHECKING:
 
 STORE = Path("harness/review-learnings.jsonl")
 RULES = Path("harness/review-rules.json")
-CONFIG = Path(".coderabbit.yaml")
+TS_CONFIG = Path(".coderabbit.config.ts")
+# CodeRabbit が読む順。YAML があると TypeScript の設定は読まれない。
+CONFIGS = (Path(".coderabbit.yaml"), Path(".coderabbit.yml"), TS_CONFIG)
 TABLE = Path("harness/review-rules.md")
 AST_GREP_DIR = Path("harness/ast-grep/review-rules")
 BEGIN = "# BEGIN harness/review-rules.json (review_learning.py sync が書く)"
 END = "# END harness/review-rules.json"
+TS_BEGIN = BEGIN.replace("#", "//", 1)
+TS_END = END.replace("#", "//", 1)
 TABLE_BEGIN = "<!-- BEGIN harness/review-rules.json (review_learning.py sync が書く) -->"
 TABLE_END = "<!-- END harness/review-rules.json -->"
 
@@ -516,7 +520,7 @@ def stale(root: Path, catalog: Catalog, store: dict[str, Record]) -> dict[str, o
             reasons.append(f"{rule.superseded_by} に置き換わった")
         if not matches_scope(rule.scope, files):
             reasons.append(f"scope {rule.scope} に当たるファイルが無い")
-        if rule.enforcer and rule.enforcer != str(CONFIG) and not (root / rule.enforcer).exists():
+        if rule.enforcer and not (root / rule.enforcer).exists():
             reasons.append(f"enforcer {rule.enforcer} が無い")
         rate = rows.get(rule.cls, {}).get("noise_rate")
         if isinstance(rate, float) and rate > NOISE_LIMIT:
@@ -577,6 +581,39 @@ def yaml_block(catalog: Catalog) -> list[str]:
     return lines
 
 
+def ts_block(catalog: Catalog) -> list[str]:
+    path_rules = [rule for rule in catalog.rules if rule.level == "path_instructions"]
+    checks = [rule for rule in catalog.rules if rule.level == "custom_check"]
+    lines = ["path_instructions: ["]
+    for rule in path_rules:
+        lines += [
+            "  {",
+            f"    path: {quoted(rule.scope)},",
+            f"    instructions: {quoted(rule.instructions)},",
+            "  },",
+        ]
+    lines += ["],", "pre_merge_checks: {", "  custom_checks: ["]
+    for rule in checks:
+        lines += [
+            "    {",
+            f"      name: {quoted(rule.name)},",
+            f"      mode: {quoted(rule.mode)},",
+            f"      instructions: {quoted(rule.instructions)},",
+            "    },",
+        ]
+    return [*lines, "  ],", "},"]
+
+
+def config_target(root: Path, catalog: Catalog) -> tuple[Path, tuple[list[str], str, str]]:
+    config = next((name for name in CONFIGS if (root / name).exists()), None)
+    if config is None:
+        msg = f"CodeRabbit の設定が無い: {'、'.join(map(str, CONFIGS))} のどれかを置く"
+        raise LearningError(msg)
+    if config == TS_CONFIG:
+        return config, (ts_block(catalog), TS_BEGIN, TS_END)
+    return config, (yaml_block(catalog), BEGIN, END)
+
+
 def cell(value: str) -> str:
     return value.replace("|", "\\|").replace("\n", " ")
 
@@ -608,8 +645,9 @@ def render(text: str, lines: Sequence[str], begin: str, end: str, name: str) -> 
 
 def sync(root: Path, catalog: Catalog, store: dict[str, Record], *, write: bool) -> list[str]:
     validate(catalog, root, store)
+    config, block = config_target(root, catalog)
     targets = {
-        CONFIG: (yaml_block(catalog), BEGIN, END),
+        config: block,
         TABLE: (table_block(catalog), TABLE_BEGIN, TABLE_END),
     }
     stale_files: list[str] = []
