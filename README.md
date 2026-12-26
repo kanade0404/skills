@@ -84,7 +84,7 @@ Claude Code と Codex では、次のフックが動く。括弧の中は Claude
 作業を進めるためのスキルをまとめたプラグイン。
 
 - `handoff`: 今の会話を、次のエージェントが引き継ぐための文書にまとめる（[mattpocock/skills](https://github.com/mattpocock/skills/tree/main/skills/productivity/handoff)の写し）。Claude Code では `/productivity:handoff [次のセッションでやること]` で呼ぶ。pstack の Pause safely は実行中の作業をコミットして止め、Session pickup はその記録から再開する。`handoff` は、コミットせずに文書だけを作りたいときに使う
-- `coderabbit-review-gate`: PR に push したあと、READY になるまで CodeRabbit の指摘に対応する。conflict、CI、スレッドの一般的な扱いは pstack の Babysit に従い、CodeRabbit 固有の部分だけを足す。判定は `scripts/coderabbit_gate.py` が受け持つ。CodeRabbit のレビューが head に届いたか、未解決のスレッドとレビュー本文にだけある指摘が残っていないか、CI が通ったかを見る。判定スクリプトは `gh` と Python 3.9 以上で動く
+- `coderabbit-review-gate`: PR に push したあと、READY になるまで CodeRabbit の指摘に対応する。CI とスレッドの一般的な扱いは pstack の Babysit に従い、CodeRabbit 固有の部分を足す。Babysit が報告して止まる conflict は、base ブランチを merge で取り込んで解消する。判定は `scripts/coderabbit_gate.py` が受け持つ。CodeRabbit のレビューが head に届いたか、未解決のスレッドとレビュー本文にだけある指摘が残っていないか、CI が通ったかを見る。判定スクリプトは `gh` と Python 3.9 以上で動く
 - `review-learning`: レビューの指摘を `harness/review-learnings.jsonl` に追記して、種類ごとに数える。2 回起きた種類と CodeRabbit が見逃した種類は、ast-grep の規則や CodeRabbit の `path_instructions` に昇格させる。どの仕組みで強制するかは pstack の `correct` に従う。集計は `scripts/review_learning.py` が受け持つ。規則と強制する仕組みの対応表は `harness/review-rules.md` にある
 
 入れ方は ja-writing と同じで、プラグイン名を `productivity` にする。

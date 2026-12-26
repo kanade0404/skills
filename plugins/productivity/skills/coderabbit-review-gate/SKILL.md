@@ -17,9 +17,10 @@ CodeRabbit のチェックは、レビューしていなくても skipped や ne
 ## pstack の Babysit との分担
 
 PR を merge できる状態まで進める手順は、pstack の Babysit プレイブックが持つ。
-対応を始める前に `<pstack>/skills/poteto-mode/playbooks/babysit.md` を Read し、conflict、レビュースレッド、CI の扱いはそれに従う。
-このスキルは、Babysit に無い CodeRabbit 固有の部分だけを足す。
-食い違うときは Babysit に従い、レビュー本文の指摘、スレッドの解決、完了の判定だけはこのスキルに従う。
+対応を始める前に `<pstack>/skills/poteto-mode/playbooks/babysit.md` を Read し、レビュースレッドと CI の扱いはそれに従う。
+このスキルは、Babysit に無い CodeRabbit 固有の部分と、conflict の解消を足す。
+食い違うときは Babysit に従い、conflict の解消、レビュー本文の指摘、スレッドの解決、完了の判定だけはこのスキルに従う。
+Babysit は conflict を報告して止まるが、このスキルは下の「完了の条件」を満たすために解消まで進める。
 
 `<pstack>` は、pstack プラグインのディレクトリを指す。
 Claude Code では、`claude plugin list --json` の出力のうち、`id` が `pstack@` で始まり `enabled` が `true` の項目の `installPath` を使う。
@@ -92,7 +93,8 @@ python3 <productivity プラグインのディレクトリ>/scripts/review_learn
 - 自動レビューの停止は、PR に `@coderabbitai resume` とコメントする。1 回だけでよければ `@coderabbitai review` を使う。
 - レート制限は、`@coderabbitai rate limit` で次に使える時刻を確かめ、そのあとで `@coderabbitai review` を頼む。
 - draft は、作業が済んだら `gh pr ready` で外す。draft のままレビューさせるなら `@coderabbitai full review` を使う。
-- CI の失敗と conflict は、Babysit に従う。Babysit は conflict を解消せず、rebase が要るブランチを報告して止まる。
+- CI の失敗は、Babysit に従う。
+- PR 自身のブランチの conflict は、base ブランチを merge で取り込んで解消する。rebase と force-push はしない。この 2 つをしない点は Babysit と同じである。
 
 レビュー本文の指摘には、スレッドのような解決の状態が無い。
 そこで、リポジトリに書き込めるアカウントが指摘の `id` を含むコメントを書いたら、その指摘に答えたとみなす。
