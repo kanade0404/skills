@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 import pre_pr
-from pr_submission import BODY, TITLE, Submission
+from pr_submission import BODY, TITLE, Submission, from_command
 from protocol import as_object, integer, objects, parse_object, string
 from support import CLEAN, is_running, set_stdin, write_executable
 from textlint_runner import SKILL_ROOT, Message
@@ -71,9 +71,40 @@ class TestIsExempt:
         message = self.message("ja-spacing/ja-space-around-link", LINK_AFTER, column=column)
         assert pre_pr.is_exempt(BODY, text, message) is exempt
 
-    def test_space_before_link(self) -> None:
-        message = self.message("ja-spacing/ja-space-around-link", "リンクの前にスペースを入れません。", column=5)
-        assert not pre_pr.is_exempt(BODY, "https://example.com/a を見る。", message)
+    @pytest.mark.parametrize(
+        ("text", "exempt"),
+        [
+            ("詳細は https://example.com/a を見る。", True),
+            ("🎉は http://example.com/a", True),
+            ("詳細は [a](https://example.com/a) を見る。", False),
+            ("詳細は <https://example.com/a> を見る。", False),
+            ("https://example.com/a は [a](https://example.com/a)", False),
+        ],
+    )
+    def test_space_before_link(self, text: str, *, exempt: bool) -> None:
+        column = len(text[: text.index("は ") + 1].encode("utf-16-le")) // 2 + 1
+        message = self.message("ja-spacing/ja-space-around-link", "リンクの前にスペースを入れません。", column=column)
+        assert pre_pr.is_exempt(BODY, text, message) is exempt
+
+    @pytest.mark.parametrize(
+        ("text", "exempt"),
+        [
+            ("関連: #57", True),
+            ("関連 issue\uff1ao/r#57、#58", True),
+            ("Closes #12", True),
+            ("Refs: https://github.com/o/r/issues/3, #4", True),
+            ("#57", True),
+            ("関連は #57", False),
+            ("関連: #57 の続き", False),
+            ("直した。関連: #57", False),
+            ("関連: 前の PR", False),
+            ("Closest #12", False),
+        ],
+    )
+    def test_issue_line_period(self, text: str, *, exempt: bool) -> None:
+        message = self.message("ja-technical-writing/ja-no-mixed-period", "m", line=2)
+        assert pre_pr.is_exempt(BODY, f"直す\n{text}", message) is exempt
+        assert not pre_pr.is_exempt(BODY, text, self.message("r", "m"))
 
     @pytest.mark.parametrize(("line", "exempt"), [(1, False), (2, True), (3, True), (4, True), (5, False)])
     def test_bot_section(self, line: int, *, exempt: bool) -> None:
@@ -219,20 +250,6 @@ class TestRun:
             assert decision is None
             assert "本文:1:6" in context
 
-    def test_unreadable(self, env: dict[str, str]) -> None:
-        decision, context = decide(bash("make body; gh pr create -t '直す' -F /tmp/b.md"), env)
-        assert decision is None
-        assert context.startswith("PR の本文は、送られる中身をコマンドから確かに読めず")
-
-    def test_unreadable_body_with_bad_title(self, env: dict[str, str]) -> None:
-        stdin = bash(f'gh pr create -t "{BAD}" -b "$BODY"')
-        decision, reason = decide(stdin, env)
-        assert decision == "deny"
-        assert "PR の本文は、送られる中身を" in reason
-        decision, context = decide(stdin, env)
-        assert decision is None
-        assert "PR の本文は、送られる中身を" in context
-
     def test_textlint_does_not_run(self, tmp_path: Path) -> None:
         decision, context = decide(bash(f"gh pr create -t x -b '{BAD}'"), {"PATH": str(tmp_path), "HOME": "/"})
         assert decision is None
@@ -270,6 +287,99 @@ class TestRun:
         )
         assert decision is None
         assert "本文:1:6" in context
+
+
+class TestUnreadable:
+    @pytest.mark.parametrize(
+        ("command", "sides"),
+        [
+            ("make body; gh pr create -t '直す' -F /tmp/b.md", "本文"),
+            ('gh pr create -t "$(cat $T/t.md)" -F $T/b.md', "題名と本文"),
+            ("gh pr create -t 'Raise the limit' -F $T/b.md", "本文"),
+            ("gh pr create --fill", "題名と本文"),
+        ],
+    )
+    def test_unreadable_is_denied_once(self, command: str, sides: str, env: dict[str, str]) -> None:
+        decision, reason = decide(bash(command), env)
+        assert decision == "deny"
+        assert reason.startswith(f"PR の{sides}は、{pre_pr.UNREADABLE}{pre_pr.UNREADABLE_DENIED}")
+        assert "絶対パスを直接書いて" in reason
+        assert "この形ではどうしても送れないときだけ" in reason
+        decision, context = decide(bash(command), env)
+        assert decision is None
+        assert context.startswith(f"PR の{sides}は、{pre_pr.UNREADABLE}textlint で検査できませんでした。")
+        assert decide(bash(f"{command} "), env)[0] == "deny"
+        assert decide(bash(command, "other"), env)[0] == "deny"
+
+    def test_literal_resend_is_checked(self, tmp_path: Path, env: dict[str, str]) -> None:
+        assert decide(bash("gh pr create -t '直す' -F $T/b.md"), env)[0] == "deny"
+        _ = (tmp_path / "b.md").write_text(BAD, encoding="utf-8")
+        decision, reason = decide(bash(f"gh pr create -t '直す' -F {tmp_path}/b.md"), env)
+        assert decision == "deny"
+        assert "本文:1:6" in reason
+        assert pre_pr.UNREADABLE not in reason
+
+    def test_unreadable_does_not_block(self, tmp_path: Path, env: dict[str, str]) -> None:
+        """再送を見分けられないときと、warn のモードでは、止めずに伝える."""
+        _ = (tmp_path / "file").write_text("", encoding="utf-8")
+        command = "gh pr create -t 'Raise the limit' -F $T/b.md"
+        warn = {**env, "TEXTLINT_PR_MODE": "warn"}
+        for stdin, environment in (
+            (bash(command, None), env),
+            (bash(command), {**env, "XDG_CACHE_HOME": str(tmp_path / "file")}),
+            (bash(command), warn),
+            (bash(command), warn),
+        ):
+            decision, context = decide(stdin, environment)
+            assert decision is None
+            assert pre_pr.UNREADABLE in context
+        assert not pre_pr.run(bash(command), {**env, "TEXTLINT_PR_MODE": "off"})
+
+    def test_unreadable_without_textlint(self, tmp_path: Path) -> None:
+        """Textlint が動かないなら、読める形で送り直させても検査できないので止めない."""
+        no_bun = {"PATH": str(tmp_path), "HOME": str(tmp_path)}
+        decision, context = decide(bash("gh pr create -t '直す' -F $T/b.md"), no_bun)
+        assert decision is None
+        assert "bun が見つかりません" in context
+        assert pre_pr.UNREADABLE in context
+
+    def test_unreadable_body_with_word_in_title(self, env: dict[str, str]) -> None:
+        stdin = bash("gh pr create -t '定義の写し' -F $T/b.md")
+        for _attempt in range(3):
+            decision, reason = decide(stdin, env)
+            assert decision == "deny"
+            assert "題名:1:4 [prh]" in reason
+            assert pre_pr.UNREADABLE in reason
+
+    def test_unreadable_body_with_bad_title(self, env: dict[str, str]) -> None:
+        stdin = bash(f'gh pr create -t "{BAD}" -b "$BODY"')
+        decision, reason = decide(stdin, env)
+        assert decision == "deny"
+        assert "PR の本文は、送られる中身を" in reason
+        assert "そのまま再送すれば通ります" not in reason
+        decision, context = decide(stdin, env)
+        assert decision is None
+        assert "PR の本文は、送られる中身を" in context
+
+
+def test_skill_sends_in_readable_forms(tmp_path: Path) -> None:
+    """pr-text スキルに載せた送り方は、どれもフックが題名と本文を読める."""
+    _ = (tmp_path / "body.md").write_text("本文\n", encoding="utf-8")
+    text = pre_pr.SKILL.read_text(encoding="utf-8")
+    filled = {
+        "<tmp>": str(tmp_path),
+        "<題名>": "設定を '\\''直す'\\''",
+        "<番号>": "3",
+        "<owner>": "o",
+        "<repo>": "r",
+        "<ブランチ>": "b",
+    }
+    for name, value in filled.items():
+        text = text.replace(name, value)
+    commands = [match.group() for match in re.finditer(r"^gh (?:pr|api -X) .*$", text, re.MULTILINE)]
+    assert len(commands) == 4
+    for command in commands:
+        assert from_command(command, tmp_path, "/") == [Submission("設定を '直す'", "本文\n")]
 
 
 def test_digest_keeps_sides_apart() -> None:

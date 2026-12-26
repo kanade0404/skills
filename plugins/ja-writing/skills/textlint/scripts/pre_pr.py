@@ -25,29 +25,54 @@ if TYPE_CHECKING:
 TIME_LIMIT_S = 100.0
 SKILL = SKILL_ROOT.parent / "pr-text" / "SKILL.md"
 
-_NOT_CHECKED = (
-    "PR の文面を textlint で検査できませんでした。送信は止めていません。"
-    "利用者への報告に、textlint は未実施と書いてください。"
-)
+# 評価スクリプト(tools/pr_text_eval)は、次の 4 つの言葉でフックの出力を見分ける。
+FOUND = "送ろうとした PR の文面に、textlint の指摘が"
+NOT_CHECKED = "PR の文面を textlint で検査できませんでした。"
+UNREADABLE = "送られる中身をコマンドから確かに読めず、"
+UNREADABLE_DENIED = "検査できないので送信を止めました。"
+
+_NOT_CHECKED = f"{NOT_CHECKED}送信は止めていません。利用者への報告に、textlint は未実施と書いてください。"
 _PARTLY_CHECKED = "ほかの検査は、エラーで動きませんでした。"
 _RESEND = "残ったのが誤検知だけなら、同じ文面をそのまま再送すれば通ります。残した指摘と理由は、利用者に伝えてください。"
 _RESEND_AFTER_WORDS = "使わない言葉を直したあとも残れば、もう一度止めます。" + _RESEND
-_SPACE_AFTER_LINK = ("ja-spacing/ja-space-around-link", "リンクの後にスペースを入れません。")
+_HOW_TO_RESEND = (
+    "コマンドは何も動いていません。次の形に直して送ってください。\n"
+    "1. 題名と本文のファイルは、送信より前の別のコマンドで書き終える。\n"
+    "2. 送信だけのコマンドで、本文のファイルは絶対パスを直接書いて渡す(--body-file /tmp/x/body.md、"
+    "gh api なら -F body=@/tmp/x/body.md)。\n"
+    "3. 題名は、引用符で囲んだ文字のまま書く。\n"
+    "題名にもパスにも、変数($T など)、$(...)、--fill を使わないでください。"
+    "この形ではどうしても送れないときだけ、同じコマンドをもう一度送ってください。"
+    "そのときは検査なしで送られるので、textlint は未実施だと利用者に伝えてください。"
+)
+_LINK_SPACE = "ja-spacing/ja-space-around-link"
 _BARE_URL_END = re.compile(r"(?<!\]\()(?<![<\[])https?://[^\s<>\]]+$")
+_BARE_URL_START = re.compile(r"\s+https?://")
+_ISSUE = r"(?:(?:[\w.-]+/[\w.-]+)?#\d+|https://github\.com/[\w.-]+/[\w.-]+/(?:issues|pull)/\d+)"
+# 「関連: #57」「Closes #12, #13」のように、issue か PR を指すだけの行
+_ISSUE_LINE = re.compile(
+    r"\s*(?:[^:\uff1a。、#\s][^:\uff1a。、#]{0,19}[:\uff1a]|(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|refs?)\b)?"
+    rf"\s*{_ISSUE}(?:(?:\s*[,、]\s*|\s+){_ISSUE})*\s*",
+    re.IGNORECASE,
+)
 
 
-def _follows_bare_url(line: str, column: int) -> bool:
-    # column は空白の次の文字を指す。
-    return _BARE_URL_END.search(text_before(line, column).rstrip()) is not None
+def _beside_bare_url(message: Message, line: str) -> bool:
+    before = text_before(line, message.column)
+    if message.message == "リンクの後にスペースを入れません。":  # column は空白の次の文字を指す
+        return _BARE_URL_END.search(before.rstrip()) is not None
+    return _BARE_URL_START.match(line, len(before)) is not None
 
 
 def is_exempt(side: str, text: str, message: Message) -> bool:
     """pr-text スキルの「直さないもの」のうち、機械的に決まる指摘かを答える."""
-    if side == TITLE and message.rule_id == "ja-technical-writing/ja-no-mixed-period":
+    line = text.split("\n")[message.line - 1]
+    if message.rule_id == "ja-technical-writing/ja-no-mixed-period" and (
+        side == TITLE or _ISSUE_LINE.fullmatch(line) is not None
+    ):
         return True
-    lines = text.split("\n")
-    if (message.rule_id, message.message) == _SPACE_AFTER_LINK:
-        return _follows_bare_url(lines[message.line - 1], message.column)
+    if message.rule_id == _LINK_SPACE and _beside_bare_url(message, line):
+        return True
     return in_bot_section(side, text, message)
 
 
@@ -58,6 +83,11 @@ def digest(submissions: Sequence[Submission]) -> str:
         for item in submissions
     ]
     return hashlib.sha256(json.dumps(texts).encode()).hexdigest()
+
+
+def _command_digest(command: str | None) -> str:
+    """読めない文面は比べられないので、同じコマンドかで再送を見分ける."""
+    return hashlib.sha256(f"unreadable\n{command}".encode(errors="surrogatepass")).hexdigest()
 
 
 def _record_path(session_id: str, env: Mapping[str, str]) -> Path:
@@ -145,7 +175,7 @@ def inspect(submissions: Sequence[Submission], project_dir: Path, env: Mapping[s
 
 def _describe(findings: Findings) -> str:
     words, others = findings.words, findings.others
-    parts = [f"送ろうとした PR の文面に、textlint の指摘が {len(words) + len(others)} 件あります。"]
+    parts = [f"{FOUND} {len(words) + len(others)} 件あります。"]
     if words:
         parts.append(f"使わない言葉が {len(words)} 件あります。\n" + "\n".join(words) + f"\n{HOW_TO_FIX}")
     if others:
@@ -157,12 +187,14 @@ def _describe(findings: Findings) -> str:
     return "\n\n".join(parts)
 
 
-def _unreadable_note(submissions: Sequence[Submission]) -> str:
-    sides = [side for side in (TITLE, BODY) if any(side in item.unreadable for item in submissions)]
-    if not sides:
-        return ""
+def _unreadable_note(sides: str, *, denied: bool) -> str:
+    if denied:
+        return (
+            f"PR の{sides}は、{UNREADABLE}{UNREADABLE_DENIED}{_HOW_TO_RESEND}"
+            f"送る前の推敲と検査は、pr-text スキル({SKILL})の手順に従ってください。"
+        )
     return (
-        f"PR の{'と'.join(sides)}は、送られる中身をコマンドから確かに読めず、textlint で検査できませんでした。"
+        f"PR の{sides}は、{UNREADABLE}textlint で検査できませんでした。"
         f"pr-text スキル({SKILL})で検査したファイルを、書き込みとは別のコマンドで、パスを直接書いて渡してください。"
         "検査していない文面を送ったあとなら、検査してから編集し直してください。かなを含まない文面なら、そのままで構いません。"
     )
@@ -194,24 +226,29 @@ def _project_dir(tool_use: PreToolUseInput, env: Mapping[str, str]) -> Path:
 
 
 def _check(tool_use: PreToolUseInput, submissions: Sequence[Submission], mode: str, env: Mapping[str, str]) -> str:
-    note = _unreadable_note(submissions)
     session_id = tool_use.session_id
+    sides = "と".join(side for side in (TITLE, BODY) if any(side in item.unreadable for item in submissions))
+
+    def stop_once(key: str) -> bool:
+        # 記録できなければ再送を見分けられず、二度と送れなくなるので、止めない。
+        return session_id is not None and not already_denied(session_id, key, env) and remember(session_id, key, env)
+
     key = digest(submissions)
     resent = session_id is not None and already_denied(session_id, key, env)
     findings = inspect(submissions, _project_dir(tool_use, env), env, resent=resent)
+    described = _describe(findings) if findings.words or findings.others else ""
     errors = "\n".join(findings.errors)
-    if not findings.words and not findings.others:
-        failure = f"{_NOT_CHECKED}\n{errors}" if errors else ""
-        return _context(failure, note) if failure or note else ""
-    failure = f"{_PARTLY_CHECKED}\n{errors}" if errors else ""
-    if mode == "warn":
-        return _context(_describe(findings), failure, note)
-    # 記録できなければ再送を見分けられず、誤検知だけの文面を送れなくなるので、辞書のほかの指摘だけなら止めずに伝える。
-    resendable = bool(findings.others) and session_id is not None and remember(session_id, key, env)
-    if not findings.words and not resendable:
-        return _context(_describe(findings), failure, note)
-    resend = "" if not resendable else _RESEND_AFTER_WORDS if findings.words else _RESEND
-    return _deny(_describe(findings), resend, failure, note)
+    failure = f"{_PARTLY_CHECKED if described else _NOT_CHECKED}\n{errors}" if errors else ""
+    if mode != "warn":
+        resendable = bool(findings.others) and stop_once(key)
+        # textlint が動かないなら、読める形で送り直させても検査できないので、読めないことだけでは止めない。
+        blind = bool(sides) and not errors and stop_once(_command_digest(tool_use.command))
+        if findings.words or resendable or blind:
+            # 読めない側があれば、同じ文面の再送ではなく、読める形での送り直しを求める。
+            resend = "" if not resendable or blind else _RESEND_AFTER_WORDS if findings.words else _RESEND
+            return _deny(described, resend, failure, _unreadable_note(sides, denied=blind) if sides else "")
+    note = _unreadable_note(sides, denied=False) if sides else ""
+    return _context(described, failure, note) if described or failure or note else ""
 
 
 def run(stdin_text: str, env: Mapping[str, str]) -> str:

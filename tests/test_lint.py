@@ -88,6 +88,18 @@ class TestRun:
             "a.md:1:18  error  写し => 同梱・取り込み  prh\n同梱にないため無視した設定: prh\n"
         )
 
+    def test_pr_skips_what_the_hook_skips(
+        self, tmp_path: Path, real_env: dict[str, str], capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        body = (
+            "詳細は https://example.com/a を見る。\r\n\r\n関連: #57\r\n\r\n[表示](https://example.com/a) を見る。\r\n"
+        )
+        _ = (tmp_path / "a.md").write_bytes(body.encode())
+        assert lint.run(["a.md"], real_env, tmp_path) == 1
+        assert capsys.readouterr().out.count("  error  ") == 4
+        assert lint.run(["--pr", "a.md"], real_env, tmp_path) == 1
+        assert [line.partition(" ")[0] for line in capsys.readouterr().out.splitlines()] == ["a.md:5:29"]
+
     def test_fix_writes(self, tmp_path: Path, real_env: dict[str, str]) -> None:
         path = write(tmp_path, "a.md", FIXABLE)
         clean = write(tmp_path, "b.md", CLEAN)

@@ -5,7 +5,7 @@
 - 引数だけ: 検査して指摘を表示する
 - --fix: 自動で直せる指摘を直してファイルに書き戻し、残った指摘を表示する
 - --fix --dry-run: 書き戻さずに差分を表示する
-- --pr: PR の題名か本文として検査する。config/pr-words.yml の使わない言葉も指摘する
+- --pr: PR の題名か本文として検査する。config/pr-words.yml の使わない言葉も指摘し、フックが数えない指摘は出さない
 
 error の指摘が残れば終了コード 1 を返す。
 """
@@ -21,7 +21,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from pr_submission import BODY
-from pr_words import find_words
+from pr_words import find_words, unify_line_breaks
+from pre_pr import is_exempt
 from textlint_runner import (
     LINTABLE_EXTENSIONS,
     SEVERITY_ERROR,
@@ -79,11 +80,21 @@ def _read(path: Path) -> Document | None:
         return None
 
 
-def _add_words(report: Report, documents: Sequence[Document], env: Mapping[str, str]) -> Report:
-    found = find_words([(BODY, document.text) for document in documents], env)
+def _as_pull_request(report: Report, documents: Sequence[Document], env: Mapping[str, str]) -> Report:
+    """使わない言葉の指摘を足し、フックが数えない指摘を除く。題名か本文かは分からないので、本文として扱う."""
+    texts = [unify_line_breaks(document.text) for document in documents]
+    found = find_words([(BODY, text) for text in texts], env)
     results = (
-        replace(result, messages=tuple(sorted((*result.messages, *words), key=lambda m: (m.line, m.column))))
-        for result, words in zip(report.results, found)
+        replace(
+            result,
+            messages=tuple(
+                sorted(
+                    (*(m for m in result.messages if not is_exempt(BODY, text, m)), *words),
+                    key=lambda m: (m.line, m.column),
+                )
+            ),
+        )
+        for result, text, words in zip(report.results, texts, found)
     )
     return replace(report, results=tuple(results))
 
@@ -103,7 +114,7 @@ def run(args: Sequence[str], env: Mapping[str, str], cwd: Path) -> Literal[0, 1,
     try:
         report = lint_documents(readable, config=choose_file_config(cwd, env), env=env, fix=fix)
         if pr:
-            report = _add_words(report, readable, env)
+            report = _as_pull_request(report, readable, env)
     except (TextlintError, OSError) as error:
         _ = sys.stderr.write(f"ja-writing: {error}\n")
         return 2

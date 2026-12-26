@@ -9,9 +9,10 @@ Claude Code が PR を作るか編集しようとすると、PreToolUse フッ�
 - `pre-pr-words` は、辞書 `config/pr-words.yml` の使わない言葉があれば、同じ文面の再送でも止める。
 - `pre-pr-warn` は、warn のモードで指摘を文脈として渡すだけにする。
 - `pre-pr-off` は、off のモードで検査しない。
-- `pre-pr-unreadable` は、送られる中身をコマンドから確かに読めないとき、止めずにそう伝える。
+- `pre-pr-unreadable` は、送られる中身をコマンドから確かに読めないとき、一度だけ止めて、読める形での送り直しを求める。同じセッションで同じコマンドが来れば、検査していないと伝えて通す。`session_id` がないとき、記録を残せないとき、warn のモードでは止めずに伝える。
+- `pre-pr-fill` は、`gh pr create --fill` を読めない送信として扱う。`--web` だけのように、題名と本文を渡さないコマンドでは何も出さない。
 - `pre-pr-skip` は、PR の送信でない呼び出しと、かなを含まない文面では何も出さない。
-- `pre-pr-exempt` は、題名の句点、裸の URL の直後の空白、CodeRabbit が書いた部分への指摘を数えない。
+- `pre-pr-exempt` は、題名の句点、`関連: #57` のように issue か PR だけを書いた行の句点、裸の URL の前後の空白、CodeRabbit が書いた部分への指摘を数えない。
 
 ## How to get to it (user POV)
 
@@ -23,6 +24,7 @@ Claude Code が PR を作るか編集しようとすると、PreToolUse フッ�
 前提として、launch と doctor が通っている。
 
 - 代替の駆動は `.claude/skills/verify-ja-writing/scripts/verify.sh hook pre-pr` で、`gh pr create` の Bash 入力を `pre_pr.py` に渡す。`fallback-hook-pre-pr/stdout.json` の `permissionDecision` が `deny` になる。
+- 読めない送信は、`gh pr create --title x --body-file "$T/body.md"` の Bash 入力を `pre_pr.py` の標準入力に渡して確かめる。1 回目は `deny`、2 回目は `additionalContext` だけになる。
 - 同じ RUN_ID で同じコマンドをもう一度実行すると、`stdout.json` は空になる。再送として通ったことを示す。
 
 ## Gotchas
