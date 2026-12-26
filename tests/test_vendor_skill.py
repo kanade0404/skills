@@ -223,6 +223,19 @@ class TestVendorPlugin:
         assert f"https://github.com/o/r/tree/{sha}/dist/q\n" in record
         assert "写していないもの: `skills/s/scripts/test`" in record
 
+    def test_license_of_nested_skill_is_not_the_license_of_plugin(self, tmp_path: Path) -> None:
+        files = {name: body for name, body in PLUGIN_FILES.items() if name != "dist/q/LICENSE"}
+        nested = {"dist/q/skills/s/LICENSE": "MIT (skill)\n", "LICENSE.md": "MIT (root)\n"}
+        repo = make_repo(tmp_path / "upstream", {**files, **nested})
+        _ = vendor_skill.vendor(repo, PLUGIN_SPEC, tmp_path)
+        assert (tmp_path / PLUGIN_SPEC.destination / "LICENSE").read_text(encoding="utf-8") == "MIT (root)\n"
+
+    def test_record_names_the_license_file(self, tmp_path: Path) -> None:
+        files = {name.replace("LICENSE", "LICENSE.md"): body for name, body in PLUGIN_FILES.items()}
+        _ = vendor_skill.vendor(make_repo(tmp_path / "upstream", files), PLUGIN_SPEC, tmp_path)
+        record = (tmp_path / PLUGIN_SPEC.destination / "VENDORED.md").read_text(encoding="utf-8")
+        assert "ライセンスと著作権表示: `LICENSE.md`" in record
+
     def test_missing_manifest(self, upstream: Path, tmp_path: Path) -> None:
         spec = vendor_skill.Spec("plugins/q", "r", "skills/none", (), "plugin")
         with pytest.raises(vendor_skill.VendorError, match=r"\.claude-plugin/plugin\.json がありません"):

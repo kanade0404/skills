@@ -29,7 +29,7 @@ from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Container, Sequence
     from typing import Literal
 
     Kind = Literal["skill", "plugin"]
@@ -147,7 +147,7 @@ def annotate(spec: Spec, body: str, relative: str, sha: str) -> str:
     return comment + body
 
 
-def record(spec: Spec, sha: str) -> str:
+def record(spec: Spec, sha: str, license_name: str) -> str:
     lines = [
         "# 参照元",
         "",
@@ -155,7 +155,7 @@ def record(spec: Spec, sha: str) -> str:
         "",
         f"- 写し元: {spec.repository}/tree/{sha}/{spec.path}",
         f"- コミット: `{sha}`",
-        "- ライセンスと著作権表示: `LICENSE`",
+        f"- ライセンスと著作権表示: `{license_name}`",
         *(f"- 写していないもの: `{name}`" for name in spec.exclude),
     ]
     return "\n".join(lines) + "\n"
@@ -176,6 +176,10 @@ def _is_excluded(relative: str, excluded: frozenset[str]) -> bool:
     return not excluded.isdisjoint(map(str, (path, *path.parents)))
 
 
+def _root_license(files: Container[str]) -> str | None:
+    return next((name for name in _ROOT_LICENSES if name in files), None)
+
+
 def _files_to_copy(source: Path, spec: Spec) -> dict[str, tuple[str, str]]:
     prefix = f"{spec.path}/"
     excluded = _ALWAYS_EXCLUDED[spec.kind] | set(spec.exclude)
@@ -191,9 +195,14 @@ def _files_to_copy(source: Path, spec: Spec) -> dict[str, tuple[str, str]]:
     if spec.kind == "plugin" and _RECORD in files:
         msg = f"上流の {_RECORD} が参照元の記録と重なります: {source / spec.path}"
         raise VendorError(msg)
-    if not any(PurePosixPath(relative).name.startswith("LICENSE") for relative in files):
+    # プラグインの中のスキルが持つ LICENSE は、プラグイン全体のライセンスとはみなさない。
+    if spec.kind == "plugin":
+        licensed = _root_license(files) is not None
+    else:
+        licensed = any(PurePosixPath(relative).name.startswith("LICENSE") for relative in files)
+    if not licensed:
         root = _tracked(source, ".")
-        license_path = next((name for name in _ROOT_LICENSES if name in root), None)
+        license_path = _root_license(root)
         if license_path is None:
             msg = f"{source} にライセンスのファイルがありません"
             raise VendorError(msg)
@@ -233,7 +242,7 @@ def vendor(source: Path, spec: Spec, root: Path = ROOT) -> str:
             if spec.kind == "plugin" and mode == _EXECUTABLE_MODE:
                 target.chmod(0o755)
         if spec.kind == "plugin":
-            _ = (staging / _RECORD).write_text(record(spec, sha), encoding="utf-8")
+            _ = (staging / _RECORD).write_text(record(spec, sha, _root_license(files) or "LICENSE"), encoding="utf-8")
         shutil.rmtree(retired, ignore_errors=True)
         if destination.exists():
             _ = destination.rename(retired)
