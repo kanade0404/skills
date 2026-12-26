@@ -13,6 +13,12 @@
       "title": "サブエージェントの判断を促す",
       "description": "セッションの開始時と Agent ツールを呼ぶたびに、subagent-judgment スキルの条件を文脈に入れる（百数十トークン）",
       "default": true
+    },
+    "compact_handoff": {
+      "type": "boolean",
+      "title": "compact をまたいで発言を引き継ぐ",
+      "description": "compact のたびに、ユーザーの発言の原文を元の記録から文脈に入れ直し、要約に残す内容を指示する（発言は 1 万字まで）",
+      "default": true
     }
   }
 }

@@ -84,6 +84,8 @@ Claude Code と Codex では、次のフックが動く。括弧の中は Claude
 
 Claude Code では、フックが `subagent-judgment` の条件を文脈に入れる。セッションの開始時（startup・resume・clear・compact のどれでも）に SessionStart のフックが短い注意を入れ、これが最初の Agent 呼び出しをカバーする。PreToolUse のフックの文脈は呼び出しの結果と一緒に届くので、2 回目以降の Agent 呼び出しを受け持つ。どちらも呼び出しは止めない。切り替えは `SUBAGENT_JUDGMENT_REMINDER`（プラグイン設定の `subagent_reminder`）で、`0`・`false`・`no`・`off` のどれかにすると入れない。フックは ja-writing と同じく `python3` コマンドで動くので、Python 3.9 以上を `python3` の名前で呼べるようにしておく。
 
+また Claude Code では、compact のたびに、ユーザーの発言の原文を元の会話の記録から文脈に入れ直し、決定の理由や正確な値を要約に残すよう指示する。切り替えは `COMPACT_HANDOFF`（プラグイン設定の `compact_handoff`）で、`0`・`false`・`no`・`off` のどれかにすると何もしない。
+
 ## 上流から写したスキル
 
 yomiyasu と handoff は依存として取り込まず、見直したコミットを写している。上流の変更は自動では入らない。写す元は `tools/vendored.json` にまとめている。

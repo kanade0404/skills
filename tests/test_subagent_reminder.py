@@ -49,9 +49,8 @@ def test_hook_matches_agent_tool() -> None:
 
 def test_session_start_hook_uses_mode() -> None:
     hooks = as_object((parse_object(HOOKS.read_text(encoding="utf-8")) or {}).get("hooks")) or {}
-    entries = objects(hooks.get("SessionStart"))
+    entries = [entry for entry in objects(hooks.get("SessionStart")) if "matcher" not in entry]
     assert len(entries) == 1
-    assert "matcher" not in entries[0]
     commands = [string(hook, "command") or "" for hook in objects(entries[0].get("hooks"))]
     assert len(commands) == 1
     assert commands[0].endswith('subagent_reminder.py" session-start')
