@@ -7,15 +7,7 @@ bug-fix: inherit-parent
 perf-issue: inherit-parent
 hillclimb: inherit-parent
 judgment and prose: opus xhigh
-hardest tasks: opus xhigh
-how explorer: inherit-parent
-how explainer: opus xhigh
-why investigators: inherit-parent
-why synthesizer: opus xhigh
-reflect tooling: inherit-parent
-reflect judgment, divergent, synthesizer: opus xhigh
-arena runners: opus xhigh, inherit-parent
-arena cross-judge pool: opus xhigh, inherit-parent
+arena runners: opus high, inherit-parent
+arena cross-judge pool: opus high, inherit-parent
 swarm workers: inherit-parent
-architect runners: opus xhigh, inherit-parent
-interrogate reviewers: opus xhigh, inherit-parent
+interrogate reviewers: opus high, inherit-parent
