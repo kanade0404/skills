@@ -13,12 +13,13 @@ description: PR のレビュー指摘（CodeRabbit、/code-review、/security-re
 
 `<pstack>` は、pstack プラグインのルート（`skills/` と `docs/` があるディレクトリ）を指す。
 次の順に探し、`docs/harness/claude-code.md` と `skills/poteto-mode/playbooks/babysit.md` の両方がある最初のものを使う。
+手元に残った古い pstack を読まないように、有効なプラグインを先に見る。
 スキルを個別にコピーした場所にはこの 2 つがそろわないので、次の候補に進む。
 
-1. セッションのスキル一覧に pstack の `SKILL.md` のパスがあれば、そのパスから `skills/<スキル名>/SKILL.md` を除いたディレクトリ
-2. Claude Code では、`claude plugin list --json` で `id` が `pstack@` で始まり、`enabled` が `true` の項目の `installPath`
-3. Codex では、`${CODEX_HOME:-$HOME/.codex}/plugins/cache/<marketplaceName>/pstack/<version>`。値は `codex plugin list --json` で `name` が `pstack`、`enabled` が `true` の項目から取る
-4. Antigravity では、`agy plugin list --json` で `name` が `pstack`、`enabled` が `true` の項目の `path`
+1. Claude Code では、`claude plugin list --json` で `id` が `pstack@` で始まり、`enabled` が `true` の項目の `installPath`
+2. Codex では、`${CODEX_HOME:-$HOME/.codex}/plugins/cache/<marketplaceName>/pstack/<version>`。値は `codex plugin list --json` で `name` が `pstack`、`enabled` が `true` の項目から取る
+3. Antigravity では、`agy plugin list --json` で `name` が `pstack`、`enabled` が `true` の項目の `path`
+4. どのツールでも、セッションのスキル一覧に pstack の `SKILL.md` のパスがあれば、そのパスから `skills/<スキル名>/SKILL.md` を除いたディレクトリ
 
 どれでも見つからなければ、pstack が入っていないことを利用者に伝える。
 pstack の手順は、スキルとして呼び出さず、ファイルを Read して従う。
