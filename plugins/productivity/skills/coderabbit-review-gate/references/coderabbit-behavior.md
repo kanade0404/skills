@@ -99,7 +99,7 @@ CodeRabbit の指摘には、スレッドにならず、レビュー本文にだ
 - #188 のレビュー 5745727805 は「## Follow-up Comments」の見出しの下に、Outside diff の印の付いた指摘を 5 件載せた。スレッドは 1 件も無い。
 - #188 で本文の 5 件に答えたのは 1 件だけだった（コメント 6592729857 が 1 件目に対応）。残りの 4 件に答えないまま merge された。
 
-文書が挙げる「Nitpick comments」「Duplicate comments」の枠は、このリポジトリの設定（review profile が CHILL）では出なかった。
+文書が挙げる「Nitpick comments」「Duplicate comments」の枠は、このリポジトリの review profile が CHILL だった時点の観測では出なかった。
 判定スクリプトは、指摘の位置より前にある最後の見出しで種類を決める。この 2 つは見出しの文字列だけで扱っている。
 
 指摘には、行に付いたものも本文のものも、`<!-- cr-comment:v1:<16 進の id> -->` の目印が付く。
