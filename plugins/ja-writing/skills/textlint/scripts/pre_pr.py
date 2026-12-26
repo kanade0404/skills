@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 
 from post_edit import KANA, REPORTED_SEVERITIES
 from pr_submission import BODY, TITLE, Submission, find_submissions
-from pr_words import HOW_TO_FIX, find_words, in_bot_section, text_before
+from pr_words import HOW_TO_FIX, find_words, in_bot_section, text_before, unify_line_breaks
 from protocol import PreToolUseInput, PreToolUseOutput, parse_pre_tool_use
 from textlint_runner import SKILL_ROOT, Document, Message, TextlintError, choose_file_config, lint_documents
 
@@ -82,7 +82,7 @@ def remember(session_id: str, key: str, env: Mapping[str, str]) -> bool:
 def _named_texts(submissions: Sequence[Submission]) -> list[tuple[str, str, str]]:
     many = len(submissions) > 1
     return [
-        (f"{number} 件目の{side}" if many else side, side, text)
+        (f"{number} 件目の{side}" if many else side, side, unify_line_breaks(text))
         for number, item in enumerate(submissions, start=1)
         for side, text in ((TITLE, item.title), (BODY, item.body))
         if text is not None and KANA.search(text)

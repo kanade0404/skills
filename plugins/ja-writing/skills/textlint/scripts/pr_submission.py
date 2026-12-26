@@ -202,11 +202,11 @@ class _Shell:
 
     def _read(self, name: str) -> str | None:
         path = self._path(name)
-        if not self._files_trusted or path is None or path.resolve() in self._written or not path.is_file():
+        if not self._files_trusted or path is None:
             return None
         try:
-            return path.read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError):
+            return None if path.resolve() in self._written else path.read_text(encoding="utf-8")
+        except (OSError, ValueError):  # 長すぎる名前、UTF-8 でない中身など
             return None
 
     def _stdin(self, command: Command) -> str | None:

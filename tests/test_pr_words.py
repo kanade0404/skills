@@ -79,6 +79,10 @@ def test_positions(real_env: dict[str, str]) -> None:
     assert positions(BODY, "a\n\n🎉<code>🎉写し</code>の写し", real_env) == [(3, 21)]
 
 
+def test_other_line_breaks(real_env: dict[str, str]) -> None:
+    assert positions(BODY, "a\rb\u2028c\u2029d\r\n\ud83dの写し", real_env) == [(5, 3)]
+
+
 def test_title(real_env: dict[str, str]) -> None:
     assert positions(TITLE, "`写し`を直す", real_env) == []
     assert positions(TITLE, "<!-- textlint-disable prh -->写し", real_env) == [(1, 30)]

@@ -22,11 +22,17 @@ HOW_TO_FIX = (
 BOT_SECTION = re.compile(
     r"<!-- This is an auto-generated comment: .*?(?:<!-- end of auto-generated comment: .*?-->|\Z)", re.DOTALL
 )
+_LINE_BREAK = re.compile(r"\r\n|[\r\u2028\u2029]")
 _BARE_URL = re.compile(r"(?<!\]\()https?://[^\s<>)\]]+")
 _OTHER_DISABLE = re.compile(r"textlint-disable(?!\s+prh\b)")
 _HTML_CODE = re.compile(r"<(code|pre|blockquote)\b[^>]*>.*?</\1>", re.DOTALL | re.IGNORECASE)
 _NARROW_LETTER = re.compile(r"[^\n\U00010000-\U0010ffff]")  # UTF-16 で 1 単位の文字
 _FOLDING_TAG = re.compile(r"</?(?:details|summary)\b[^<>\n]*>", re.IGNORECASE)
+
+
+def unify_line_breaks(text: str) -> str:
+    """Textlint が行の区切りとみなす文字を改行にそろえ、指摘の行番号で行を引けるようにする."""
+    return _LINE_BREAK.sub("\n", text)
 
 
 def in_bot_section(text: str, line: int) -> bool:
@@ -38,7 +44,7 @@ def in_bot_section(text: str, line: int) -> bool:
 
 def text_before(line: str, column: int) -> str:
     """指摘の位置より前の部分。column は UTF-16 の単位で 1 から数える."""
-    return line.encode("utf-16-le")[: (column - 1) * 2].decode("utf-16-le", errors="ignore")
+    return line.encode("utf-16-le", errors="surrogatepass")[: (column - 1) * 2].decode("utf-16-le", errors="ignore")
 
 
 def _in_bare_url(line: str, column: int) -> bool:
@@ -62,6 +68,7 @@ def find_words(texts: Sequence[tuple[str, str]], env: Mapping[str, str]) -> list
     """題名か本文かの別と文面の組ごとに、使わない言葉の指摘を返す."""
     if not texts:
         return []
+    texts = [(side, unify_line_breaks(text)) for side, text in texts]
     documents = [Document(f"{side}.md", _close_loopholes(side, text)) for side, text in texts]
     report = lint_words(documents, dictionary=PR_WORDS, env=env)
     return [

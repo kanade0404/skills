@@ -158,6 +158,10 @@ class TestPr:
     def test_unreadable(self, command: str, cwd: Path) -> None:
         assert one(command, cwd) == Submission(unreadable=(BODY,))
 
+    @pytest.mark.parametrize("name", ["あ" * 400, "a\0b"])
+    def test_impossible_file_name(self, name: str, cwd: Path) -> None:
+        assert one(f"gh pr edit 3 -F '{name}'", cwd) == Submission(unreadable=(BODY,))
+
     @pytest.mark.parametrize("command", ["gh pr create -f", "gh pr create --fill-first", 'gh pr create "${ARGS[@]}"'])
     def test_hidden(self, command: str, cwd: Path) -> None:
         assert one(command, cwd) == Submission(unreadable=(TITLE, BODY))

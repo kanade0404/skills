@@ -112,6 +112,12 @@ class TestRun:
         assert decide(stdin, env)[0] == "deny"
         assert not pre_pr.run(stdin, env)
 
+    def test_other_line_breaks(self, env: dict[str, str]) -> None:
+        payload = {"tool_name": "mcp__github__update_pull_request", "tool_input": {"body": f"a\r\u2028{BAD}"}}
+        decision, reason = decide(json.dumps({**payload, "session_id": "s"}), env)
+        assert decision == "deny"
+        assert "本文:3:6 " in reason
+
     def test_word_is_denied_every_time(self, tmp_path: Path, env: dict[str, str]) -> None:
         _ = (tmp_path / ".textlintrc.json").write_text('{"rules": {}, "filters": {"allowlist": {"allow": ["写し"]}}}')
         stdin = bash("gh pr create -t '定義の写し' -b '定義の写しを置く。'")
