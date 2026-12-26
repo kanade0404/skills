@@ -22,6 +22,13 @@
       "options": ["notify", "block", "off"],
       "default": "notify"
     },
+    "pr_mode": {
+      "type": "string",
+      "title": "PR の文面の検査のモード",
+      "description": "送ろうとした PR の題名か本文に textlint の指摘があったときの挙動。block は止めて直させる（同じ文面の再送は通す）、warn は文脈として渡すだけ、off は検査しない",
+      "options": ["block", "warn", "off"],
+      "default": "block"
+    },
     "session_context": {
       "type": "boolean",
       "title": "文章の規約を渡す",

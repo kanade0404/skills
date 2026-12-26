@@ -1,0 +1,182 @@
+from __future__ import annotations
+
+import json
+import re
+from typing import TYPE_CHECKING
+
+import pytest
+
+import pre_pr
+from pr_submission import BODY, TITLE, Submission
+from protocol import as_object, objects, parse_object, string
+from support import CLEAN, set_stdin
+from textlint_runner import SKILL_ROOT, Message
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+BAD = "設定を変更することができる。"
+LINK_AFTER = "リンクの後にスペースを入れません。"
+
+
+@pytest.fixture
+def env(tmp_path: Path, real_env: dict[str, str]) -> dict[str, str]:
+    return {**real_env, "HOME": str(tmp_path), "XDG_CACHE_HOME": str(tmp_path / "cache")}
+
+
+def bash(command: str, session_id: str | None = "s") -> str:
+    fields = {"tool_name": "Bash", "tool_input": {"command": command}}
+    return json.dumps(fields if session_id is None else {**fields, "session_id": session_id})
+
+
+def decide(stdin: str, env: dict[str, str]) -> tuple[str | None, str]:
+    """フックの出力を、permissionDecision と、理由か文脈の組にする."""
+    output = as_object((parse_object(pre_pr.run(stdin, env)) or {}).get("hookSpecificOutput")) or {}
+    text = string(output, "permissionDecisionReason") or string(output, "additionalContext") or ""
+    return string(output, "permissionDecision"), text
+
+
+class TestIsExempt:
+    def message(self, rule: str, text: str, line: int = 1, column: int = 1) -> Message:
+        return Message(rule, text, line, column, 2)
+
+    def test_title_period(self) -> None:
+        message = self.message("ja-technical-writing/ja-no-mixed-period", "m")
+        assert pre_pr.is_exempt(TITLE, "題名", message)
+        assert not pre_pr.is_exempt(BODY, "題名", message)
+
+    @pytest.mark.parametrize(
+        ("text", "exempt"),
+        [
+            ("https://example.com/a を見る。", True),
+            ("🎉 (https://example.com/a を見る。", True),
+            ("[a](https://example.com/a) を見る。", False),
+            ("[https://example.com/a](https://example.com/a) を見る。", False),
+            ("<https://example.com/a> を見る。", False),
+        ],
+    )
+    def test_space_after_link(self, text: str, *, exempt: bool) -> None:
+        column = len(text[: text.index(" を") + 1].encode("utf-16-le")) // 2 + 1
+        message = self.message("ja-spacing/ja-space-around-link", LINK_AFTER, column=column)
+        assert pre_pr.is_exempt(BODY, text, message) is exempt
+
+    def test_space_before_link(self) -> None:
+        message = self.message("ja-spacing/ja-space-around-link", "リンクの前にスペースを入れません。", column=5)
+        assert not pre_pr.is_exempt(BODY, "https://example.com/a を見る。", message)
+
+    @pytest.mark.parametrize(("line", "exempt"), [(1, False), (2, True), (3, True), (4, True), (5, False)])
+    def test_bot_section(self, line: int, *, exempt: bool) -> None:
+        text = (
+            "a\n<!-- This is an auto-generated comment: release notes -->\nb\n"
+            "<!-- end of auto-generated comment: release notes -->\nc"
+        )
+        assert pre_pr.is_exempt(BODY, text, self.message("r", "m", line)) is exempt
+
+
+class TestRun:
+    @pytest.mark.parametrize(
+        ("stdin", "extra"),
+        [
+            ("not json", {}),
+            (bash("git status"), {}),
+            (bash("gh pr create -t 'Fix bug' -b 'English only.'"), {}),
+            (bash(f"gh pr create -t x -b '{BAD}'"), {"TEXTLINT_PR_MODE": "off"}),
+        ],
+    )
+    def test_skips_without_textlint(self, stdin: str, extra: dict[str, str]) -> None:
+        # PATH がないので、textlint を起動しようとすれば検査できなかったことが出力に出る。
+        assert not pre_pr.run(stdin, {"HOME": "/", **extra})
+
+    def test_clean(self, env: dict[str, str]) -> None:
+        assert not pre_pr.run(bash(f"gh pr create -t '設定を直す' -b '{CLEAN}'"), env)
+
+    def test_denies_then_passes_the_same_text(self, tmp_path: Path, env: dict[str, str]) -> None:
+        decision, reason = decide(bash(f"gh pr create -t '{BAD}' -b '{BAD}'"), env)
+        assert decision == "deny"
+        assert "題名:1:6 [ja-technical-writing/ja-no-redundant-expression]" in reason
+        assert "本文:1:6 [ja-technical-writing/ja-no-redundant-expression]" in reason
+        assert str(SKILL_ROOT.parent / "pr-text" / "SKILL.md") in reason
+        assert "同じ文面をそのまま再送すれば通ります" in reason
+        # 渡し方だけを変えた再送も、同じ文面として通す。
+        _ = (tmp_path / "b.md").write_text(f"{BAD}\r\n", encoding="utf-8")
+        assert not pre_pr.run(bash(f"gh pr create -t '{BAD}' -F {tmp_path}/b.md"), env)
+        assert decide(bash(f"gh pr create -t '{BAD}' -b 'また{BAD}'"), env)[0] == "deny"
+        assert decide(bash(f"gh pr create -t '{BAD}' -b '{BAD}'", "other"), env)[0] == "deny"
+
+    def test_mcp(self, env: dict[str, str]) -> None:
+        stdin = json.dumps({
+            "session_id": "s",
+            "tool_name": "mcp__github__update_pull_request",
+            "tool_input": {"title": "English", "body": BAD, "pullNumber": 1},
+        })
+        assert decide(stdin, env)[0] == "deny"
+        assert not pre_pr.run(stdin, env)
+
+    def test_numbers_submissions(self, env: dict[str, str]) -> None:
+        _decision, reason = decide(bash(f"gh pr edit 1 -t '直す'; gh pr edit 2 -t '{BAD}'"), env)
+        assert "2 件目の題名:1:6" in reason
+        assert "\n1 件目" not in reason
+
+    def test_warn(self, env: dict[str, str]) -> None:
+        stdin = bash(f"gh pr create -t x -b '{BAD}'")
+        for _attempt in range(2):
+            decision, context = decide(stdin, {**env, "CLAUDE_PLUGIN_OPTION_PR_MODE": "warn"})
+            assert decision is None
+            assert "本文:1:6" in context
+
+    def test_unreadable(self, env: dict[str, str]) -> None:
+        decision, context = decide(bash("make body; gh pr create -t '直す' -F /tmp/b.md"), env)
+        assert decision is None
+        assert context.startswith("PR の本文は、送られる中身をコマンドから確かに読めず")
+
+    def test_unreadable_body_with_bad_title(self, env: dict[str, str]) -> None:
+        stdin = bash(f'gh pr create -t "{BAD}" -b "$BODY"')
+        decision, reason = decide(stdin, env)
+        assert decision == "deny"
+        assert "PR の本文は、送られる中身を" in reason
+        decision, context = decide(stdin, env)
+        assert decision is None
+        assert "PR の本文は、送られる中身を" in context
+
+    def test_textlint_does_not_run(self, tmp_path: Path) -> None:
+        decision, context = decide(bash(f"gh pr create -t x -b '{BAD}'"), {"PATH": str(tmp_path), "HOME": "/"})
+        assert decision is None
+        assert "textlint は未実施" in context
+        assert "bun が見つかりません" in context
+
+    def test_does_not_block_without_session(self, env: dict[str, str]) -> None:
+        assert decide(bash(f"gh pr create -t x -b '{BAD}'", None), env)[0] is None
+
+    def test_does_not_block_when_the_record_fails(self, tmp_path: Path, env: dict[str, str]) -> None:
+        _ = (tmp_path / "file").write_text("", encoding="utf-8")
+        decision, context = decide(
+            bash(f"gh pr create -t x -b '{BAD}'"), {**env, "XDG_CACHE_HOME": str(tmp_path / "file")}
+        )
+        assert decision is None
+        assert "本文:1:6" in context
+
+
+def test_digest_keeps_sides_apart() -> None:
+    assert pre_pr.digest([Submission("a")]) != pre_pr.digest([Submission(None, "a")])
+
+
+@pytest.mark.parametrize(
+    ("name", "matches"),
+    [
+        ("Bash", True),
+        ("mcp__github__create_pull_request", True),
+        ("mcp__plugin_a_b__update_pull_request", True),
+        ("BashOutput", False),
+        ("mcp__github__create_pull_request_review", False),
+    ],
+)
+def test_matcher(name: str, *, matches: bool) -> None:
+    hooks = parse_object((SKILL_ROOT.parent.parent / "hooks" / "hooks.json").read_text(encoding="utf-8")) or {}
+    (group,) = objects((as_object(hooks["hooks"]) or {})["PreToolUse"])
+    assert (re.search(string(group, "matcher") or "", name) is not None) is matches
+
+
+def test_main(capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    set_stdin(monkeypatch, "not json")
+    assert pre_pr.main() == 0
+    assert not capsys.readouterr().out

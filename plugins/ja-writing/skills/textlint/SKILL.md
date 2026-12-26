@@ -44,6 +44,7 @@ Claude Code と Codex にプラグインとして入れたときは、次のフ�
 | ------------ | ------------------------------------------------------------------------ | ------------------------------------------------------------- |
 | SessionStart | 依存を入れ、`config/guidelines.md` の規約を文脈に渡す                    | `TEXTLINT_SESSION_CONTEXT`（`session_context`）               |
 | PostToolUse  | 書き換えた Markdown とテキストを検査する。かなを含まないファイルは対象外 | `TEXTLINT_HOOK_MODE`（`hook_mode`）: `block`・`warn`・`off`   |
+| PreToolUse   | PR の題名と本文を送る前に検査し、指摘があれば止める（`pr-text` スキル）  | `TEXTLINT_PR_MODE`（`pr_mode`）: `block`・`warn`・`off`       |
 | Stop         | ターンの最後の答えを、チャット用の設定 `config/chat.json` で検査する     | `TEXTLINT_STOP_MODE`（`stop_mode`）: `notify`・`block`・`off` |
 
 括弧の中は Claude Code のプラグイン設定の名前。対象の拡張子は `.md`・`.markdown`・`.mdown`・`.mkdn`・`.txt`・`.text`。
