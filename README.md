@@ -4,9 +4,9 @@
 
 ## pstack を前提にする
 
-`ja-writing` と `productivity` は、pstack が一緒に入っていることを前提にする。pstack にある手順は持たず、pstack に足りない部分だけを置く。pstack もこの marketplace で配っているので、先に `pstack@kanade0404-skills` を入れておく。入れ方とクラウドでの手順は[pstack](#pstack)の節にある。
+`ja-writing` と `productivity` は、pstack が一緒に入っていることを前提にする。pstack にある手順は持たず、pstack に足りない部分だけを置く。
 
-`plugin.json` の `dependencies` には書いていない。書くと、アカウントの同期だけで pstack が入る環境では、`productivity` が読み込まれなくなるからだ（Claude Code 2.1.358 で確認）。
+`productivity` は、`plugin.json` の `dependencies` に pstack を書いている。Claude Code でこの marketplace から `productivity` を入れると、pstack も一緒に入る。pstack がない環境では、`productivity` も読み込まれない。`ja-writing` には依存を書いていないので、pstack も使うときは別に入れる。入れ方とクラウドでの手順は[pstack](#pstack)の節にある。
 
 pstack のスキルの多くは `disable-model-invocation` を指定していて、Skill ツールでは呼べない。ここのスキルから使うときは、pstack の `SKILL.md` やプレイブックを Read するように書く。pstack の場所は、入れ方で変わる。スキルには ID やバージョンを書かず、`claude plugin list --json` の `installPath` から求めるように書く。
 
@@ -15,7 +15,7 @@ pstack のスキルの多くは `disable-model-invocation` を指定していて
 日本語の文章を検査、推敲するプラグイン。次の 2 つのスキルとフックを含む。
 
 - `textlint`: textlint で `.md`・`.txt` を検査し、指摘を直す
-- `yomiyasu`: AI が書いた日本語を、意味を保ったまま読みやすく直す（[nanaism/yomiyasu](https://github.com/nanaism/yomiyasu)を同梱）
+- `yomiyasu`: AI が書いた日本語を、意味を保ったまま読みやすく直す（[nanaism/yomiyasu](https://github.com/nanaism/yomiyasu)の写し）
 
 textlint には次のルールを同梱している。フィルタは comments と allowlist を有効にしている。
 
@@ -83,34 +83,49 @@ Claude Code と Codex では、次のフックが動く。括弧の中は Claude
 
 作業を進めるためのスキルをまとめたプラグイン。
 
-- `handoff`: 今の会話を、次のエージェントが引き継ぐための文書にまとめる（[mattpocock/skills](https://github.com/mattpocock/skills/tree/main/skills/productivity/handoff)を同梱）。Claude Code では `/productivity:handoff [次のセッションでやること]` で呼ぶ。pstack の Pause safely は実行中の作業をコミットして止め、Session pickup はその記録から再開する。`handoff` は、コミットせずに文書だけを作りたいときに使う
+- `handoff`: 今の会話を、次のエージェントが引き継ぐための文書にまとめる（[mattpocock/skills](https://github.com/mattpocock/skills/tree/main/skills/productivity/handoff)の写し）。Claude Code では `/productivity:handoff [次のセッションでやること]` で呼ぶ。pstack の Pause safely は実行中の作業をコミットして止め、Session pickup はその記録から再開する。`handoff` は、コミットせずに文書だけを作りたいときに使う
 - `coderabbit-review-gate`: PR に push したあと、READY になるまで CodeRabbit の指摘に対応する。CI とスレッドの一般的な扱いは pstack の Babysit に従い、CodeRabbit 固有の部分を足す。Babysit が報告して止まる conflict は、base ブランチを merge で取り込んで解消する。判定は `scripts/coderabbit_gate.py` が受け持つ。CodeRabbit のレビューが head に届いたか、未解決のスレッドとレビュー本文にだけある指摘が残っていないか、CI が通ったかを見る。判定スクリプトは `gh` と Python 3.9 以上で動く
 - `review-learning`: レビューの指摘を `harness/review-learnings.jsonl` に追記して、種類ごとに数える。2 回起きた種類と CodeRabbit が見逃した種類は、ast-grep の規則や CodeRabbit の `path_instructions` に昇格させる。どの仕組みで強制するかは pstack の `correct` に従う。集計は `scripts/review_learning.py` が受け持つ。規則と強制する仕組みの対応表は `harness/review-rules.md` にある
 
-入れ方は ja-writing と同じで、プラグイン名を `productivity` にする。
+入れ方は ja-writing と同じで、プラグイン名を `productivity` にする。Claude Code では、依存先の pstack も一緒に入る。
 
 ## pstack
 
-設計、実装、検証を厳密に進めるための、Lauren Tan のスキルとサブエージェント。[cursor/plugins の pstack](https://github.com/cursor/plugins/tree/main/pstack)（MIT）を同梱している。普段は `/pstack:poteto-mode <作業>` から始める。どのスキルを使うか迷ったら `/pstack:poteto-help` で聞く。
+設計、実装、検証を厳密に進めるための、Lauren Tan のスキルとサブエージェント。普段は `/pstack:poteto-mode <作業>` から始める。どのスキルを使うか迷ったら `/pstack:poteto-help` で聞く。
 
-上流が Claude Code 用に生成したものを同梱しているので、Claude Code 専用とする。Codex にも一覧には出るが、動作は確かめていない。Cursor の一覧には載せていないので、Cursor では上流の pstack を使う。
+このリポジトリに pstack のファイルは置いていない。`.claude-plugin/marketplace.json` に[cursor/plugins](https://github.com/cursor/plugins/tree/main/harness/pstack/claude-code)（MIT）への参照だけを書き、Claude Code が入れるときに上流から取得する。取得するコミットは `sha` で固定しているので、上流の変更は自動では入らない。版を上げるときは、新しいコミットの内容を見直してから `sha` を書き換える。
+
+参照しているのは上流が Claude Code 用に生成したものなので、Claude Code 専用とする。Codex での動作は確かめていない。Cursor の一覧には載せていないので、Cursor では上流の pstack を使う。
+
+`productivity` を入れると、pstack も入る。
 
 ```
 /plugin marketplace add kanade0404/skills
-/plugin install pstack@kanade0404-skills
+/plugin install productivity@kanade0404-skills
 ```
+
+pstack だけを入れるときは `/plugin install pstack@kanade0404-skills` とする。
 
 cursor/plugins の marketplace などから pstack をすでに入れているなら、どちらか一方だけを有効にする。`productivity` のスキルは、ID が `pstack@` で始まる有効なプラグインを探して読むので、両方が有効だとどちらの版を読むか決まらない。
 
-クラウドのセッションは、リポジトリの `.claude/settings.json` に書いた marketplace（`extraKnownMarketplaces`）を[追加しない](https://code.claude.com/docs/en/cloud-environments.md)。クラウドで使うには、claude.ai の Customize → Plugins で `kanade0404/skills` を追加して pstack を入れる。
+### クラウドで使う
+
+クラウドのセッションは、リポジトリの `.claude/settings.json` に書いた marketplace（`extraKnownMarketplaces`）を[追加しない](https://code.claude.com/docs/en/cloud-environments.md)。claude.ai のプラグイン設定で有効にしたものが、アカウントの同期で入る。
+
+- `productivity` を使うなら、claude.ai のプラグイン設定で pstack も有効にする。`productivity` だけを有効にすると、依存が満たされず読み込まれない
+- 両方を有効にすれば依存は満たされる。pstack の入手先がこの marketplace でなくてもよい
+- この marketplace の pstack を claude.ai の画面から追加できるかは、確かめていない
+- 同じプラグインを同期と marketplace の両方で入れると、marketplace から入れたほうだけが読み込まれる
+
+### モデルの割り当て
 
 ロールごとのモデルは `.claude/rules/pstack-models.md` で決める。このリポジトリで作業するときの設定なので、ほかのリポジトリで使うときは、そのリポジトリに同じファイルを置く。全体の設定は `/pstack:setup-pstack` で `~/.claude/rules/pstack-models.md` に書ける。
 
-## 同梱している上流のスキル
+## 上流から写したスキル
 
-yomiyasu と handoff、プラグインの pstack は、依存として参照せず、内容を見直したコミットのファイルをこのリポジトリに同梱している。上流の変更は自動では入らない。取り込み元は `tools/vendored.json` にまとめている。
+yomiyasu と handoff は依存として取り込まず、見直したコミットを写している。上流の変更は自動では入らない。写す元は `tools/vendored.json` にまとめている。
 
-同梱したファイルの先頭には、参照元のコミットを書いている。プラグインを丸ごと取り込むとき（`"kind": "plugin"`）は、ファイルの内容と実行権限を変えず、参照元は取り込み先の `VENDORED.md` にまとめる。先頭にコメントを足すと、`agents/*.md` の frontmatter や JSON が壊れるからだ。同梱しないものは `exclude` に、取り込み元からの相対パスで書く。ライセンスの本文も `LICENSE` として同梱する。更新するときは、新しいコミットを見直してから取り込み直す。
+写したファイルの先頭には、参照元のコミットを書いている。ライセンスの本文も `LICENSE` として一緒に写す。更新するときは、新しいコミットを見直してから写し直す。
 
 ```
 git clone <tools/vendored.json の repository> /tmp/upstream
@@ -118,9 +133,9 @@ git -C /tmp/upstream checkout <見直したコミット>
 uv run python tools/vendor_skill.py <tools/vendored.json の destination> /tmp/upstream
 ```
 
-git に記録されたファイルだけを取り込み、シンボリックリンクは拒否する。新しいファイルがすべてそろってから既存のディレクトリと置き換えるので、途中で失敗しても既存のファイルは残る。
+git に記録されたファイルだけを写し、シンボリックリンクは拒否する。新しい写しが完成してから既存の写しと置き換えるので、途中で失敗しても既存の写しは残る。
 
-同梱した上流のスキルは、検査とレビューの対象から外す。`tools/vendored.json` に項目を足したり消したりしたら、`python3 tools/vendored_paths.py sync` で `pyproject.toml` と `.coderabbit.yaml` の除外を書き直す。書き直し忘れはテストで落ちる。semgrep と Claude の PR レビューは、実行するたびに `tools/vendored.json` を読む。
+写したスキルは、検査とレビューの対象から外す。`tools/vendored.json` に項目を足したり消したりしたら、`python3 tools/vendored_paths.py sync` で `pyproject.toml` と `.coderabbit.yaml` の除外を書き直す。書き直し忘れはテストで落ちる。semgrep と Claude の PR レビューは、実行するたびに `tools/vendored.json` を読む。
 
 ## 開発
 
@@ -144,6 +159,6 @@ CI と同じ検査は次のとおり。
 | 全体 | `semgrep scan ...`（引数は `.github/workflows/ci.yml`） | semgrep の python・security-audit・secrets・github-actions・typescript |
 | 全体 | `uv run ast-grep test --skip-snapshot-tests` と `uv run ast-grep scan ...`（引数は `.github/workflows/ci.yml`） | レビューの指摘から昇格させた `harness/ast-grep/review-rules/` の規則 |
 
-ruff と oxlint で外したルールは、それぞれ `pyproject.toml` と `.oxlintrc.json` に理由を書いている。同梱した上流のスキルは手を加えないので検査しない。
+ruff と oxlint で外したルールは、それぞれ `pyproject.toml` と `.oxlintrc.json` に理由を書いている。上流から写したスキルは手を加えないので検査しない。
 
 PR のチェックは、`.github/workflows/automerge-gate.yml` の[pkgdeps/automerge-gate](https://github.com/pkgdeps/automerge-gate)で 1 つのチェック `automerge-gate/all-passed` にまとめる。リポジトリが公開でフォークからの PR を受けるので、public モードで動かす。CodeRabbit のチェックはレビューしなくても skipped や neutral で通るので集約から除き、レビューの確認は productivity の `coderabbit-review-gate` で行う。コメントで動く `claude.yml` もコミットの検査ではないので除いている。

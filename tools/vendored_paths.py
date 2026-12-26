@@ -1,4 +1,4 @@
-"""tools/vendored.json の取り込み先を、検査とレビューの除外に反映する.
+"""tools/vendored.json の写す先を、検査とレビューの除外に反映する.
 
 使い方:
 

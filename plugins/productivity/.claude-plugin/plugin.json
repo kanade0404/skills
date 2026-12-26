@@ -6,5 +6,6 @@
   "author": { "name": "kanade0404" },
   "repository": "https://github.com/kanade0404/skills",
   "license": "MIT",
-  "keywords": ["handoff", "productivity", "coderabbit", "code-review"]
+  "keywords": ["handoff", "productivity", "coderabbit", "code-review"],
+  "dependencies": ["pstack"]
 }

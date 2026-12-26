@@ -1,13 +1,7 @@
-"""上流のリポジトリにあるスキルやプラグインを、このリポジトリに取り込む.
+"""上流のリポジトリにあるスキルを、このリポジトリへ写す.
 
-取り込み元は tools/vendored.json に書く。ライセンスの本文も同梱する。
-依存として参照せずにファイルを同梱するのは、上流の変更が自動で入らないようにするため。
-
-参照元(リポジトリ・コミット・パス)の残し方は kind で変わる。
-
-- skill(既定): 各ファイルの先頭にコメントを入れる
-- plugin: ファイルは1バイトも変えず、参照元を取り込み先の VENDORED.md にまとめる。プラグインには SKILL.md 以外にも
-  frontmatter で始まる .md(agents/ など)やコメントを書けない JSON があり、先頭に足すと壊れるため
+写す元は tools/vendored.json に書く。各ファイルの先頭に参照元(リポジトリ・コミット・パス)のコメントを入れ、
+ライセンスの本文も一緒に写す。依存として取り込まずに写すのは、上流の変更が自動で入らないようにするため。
 
 使い方(更新するときも同じ手順):
 
@@ -29,20 +23,15 @@ from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
-    from collections.abc import Container, Sequence
+    from collections.abc import Sequence
     from typing import Literal
-
-    Kind = Literal["skill", "plugin"]
 
 ROOT = Path(__file__).resolve().parent.parent
 CONFIG = ROOT / "tools" / "vendored.json"
-_REQUIRED: dict[Kind, str] = {"skill": "SKILL.md", "plugin": ".claude-plugin/plugin.json"}
-_ALWAYS_EXCLUDED: dict[Kind, frozenset[str]] = {"skill": frozenset({".claude-plugin"}), "plugin": frozenset()}
-_RECORD = "VENDORED.md"
+_ALWAYS_EXCLUDED = frozenset({".claude-plugin"})
 _HASH_COMMENT_SUFFIXES = frozenset({".py", ".txt", ".yaml", ".yml"})
 _ROOT_LICENSES = ("LICENSE", "LICENSE.md", "LICENSE.txt")
 _SYMLINK_MODE = "120000"
-_EXECUTABLE_MODE = "100755"
 _SHA = re.compile(r"[0-9a-f]{40}")
 _FRONTMATTER_END = "\n---\n"
 
@@ -57,7 +46,6 @@ class Spec:
     repository: str
     path: str
     exclude: tuple[str, ...]
-    kind: Kind = "skill"
 
 
 def _field(entry: dict[str, object], name: str) -> str:
@@ -66,16 +54,6 @@ def _field(entry: dict[str, object], name: str) -> str:
         msg = f"tools/vendored.json の項目に {name} がありません"
         raise VendorError(msg)
     return value
-
-
-def _kind(entry: dict[str, object]) -> Kind:
-    value = entry.get("kind", "skill")
-    if value == "skill":
-        return "skill"
-    if value == "plugin":
-        return "plugin"
-    msg = f"tools/vendored.json の kind は skill か plugin にします: {value}"
-    raise VendorError(msg)
 
 
 def load_specs(path: Path = CONFIG) -> dict[str, Spec]:
@@ -98,7 +76,6 @@ def load_specs(path: Path = CONFIG) -> dict[str, Spec]:
             repository=_field(entry, "repository"),
             path=_field(entry, "path"),
             exclude=tuple(str(name) for name in cast("list[object]", exclude)),
-            kind=_kind(entry),
         )
         specs[spec.destination] = spec
     return specs
@@ -147,20 +124,6 @@ def annotate(spec: Spec, body: str, relative: str, sha: str) -> str:
     return comment + body
 
 
-def record(spec: Spec, sha: str, license_name: str) -> str:
-    lines = [
-        "# 参照元",
-        "",
-        "このディレクトリには上流のファイルを同梱している。手で直さず、`tools/vendor_skill.py` で取り込み直す。",
-        "",
-        f"- 取り込み元: {spec.repository}/tree/{sha}/{spec.path}",
-        f"- コミット: `{sha}`",
-        f"- ライセンスと著作権表示: `{license_name}`",
-        *(f"- 同梱していないもの: `{name}`" for name in spec.exclude),
-    ]
-    return "\n".join(lines) + "\n"
-
-
 def _tracked(source: Path, pathspec: str) -> dict[str, str]:
     # 出力は「<mode> <object> <stage>\t<path>」を NUL で区切ったもの。
     listing = _git(source, "ls-files", "-s", "-z", "--", pathspec)
@@ -171,49 +134,25 @@ def _tracked(source: Path, pathspec: str) -> dict[str, str]:
     return files
 
 
-def _is_excluded(relative: str, excluded: frozenset[str]) -> bool:
-    path = PurePosixPath(relative)
-    return not excluded.isdisjoint(map(str, (path, *path.parents)))
-
-
-def _root_license(files: Container[str]) -> str | None:
-    return next((name for name in _ROOT_LICENSES if name in files), None)
-
-
 def _files_to_copy(source: Path, spec: Spec) -> dict[str, tuple[str, str]]:
     prefix = f"{spec.path}/"
-    excluded = _ALWAYS_EXCLUDED[spec.kind] | set(spec.exclude)
+    excluded = _ALWAYS_EXCLUDED | set(spec.exclude)
     files = {
         path.removeprefix(prefix): (path, mode)
         for path, mode in _tracked(source, spec.path).items()
-        if not _is_excluded(path.removeprefix(prefix), excluded)
+        if path.removeprefix(prefix).split("/", 1)[0] not in excluded
     }
-    required = _REQUIRED[spec.kind]
-    if required not in files:
-        msg = f"{source / spec.path} に {required} がありません"
+    if "SKILL.md" not in files:
+        msg = f"{source / spec.path} に SKILL.md がありません"
         raise VendorError(msg)
-    if spec.kind == "plugin" and _RECORD in files:
-        msg = f"上流の {_RECORD} が参照元の記録と重なります: {source / spec.path}"
-        raise VendorError(msg)
-    # プラグインの中のスキルが持つ LICENSE は、プラグイン全体のライセンスとはみなさない。
-    if spec.kind == "plugin":
-        licensed = _root_license(files) is not None
-    else:
-        licensed = any(PurePosixPath(relative).name.startswith("LICENSE") for relative in files)
-    if not licensed:
+    if not any(PurePosixPath(relative).name.startswith("LICENSE") for relative in files):
         root = _tracked(source, ".")
-        license_path = _root_license(root)
+        license_path = next((name for name in _ROOT_LICENSES if name in root), None)
         if license_path is None:
             msg = f"{source} にライセンスのファイルがありません"
             raise VendorError(msg)
         files["LICENSE"] = (license_path, root[license_path])
     return files
-
-
-def _content(spec: Spec, body: bytes, relative: str, sha: str) -> bytes:
-    if spec.kind == "plugin" or header(spec, relative, sha) is None:
-        return body
-    return annotate(spec, body.decode("utf-8"), relative, sha).encode("utf-8")
 
 
 def vendor(source: Path, spec: Spec, root: Path = ROOT) -> str:
@@ -233,16 +172,14 @@ def vendor(source: Path, spec: Spec, root: Path = ROOT) -> str:
     try:
         for relative, (upstream, mode) in sorted(files.items()):
             if mode == _SYMLINK_MODE:
-                msg = f"シンボリックリンクは取り込めません: {upstream}"
+                msg = f"シンボリックリンクは写しません: {upstream}"
                 raise VendorError(msg)
             target = staging / relative
             target.parent.mkdir(parents=True, exist_ok=True)
-            _ = target.write_bytes(_content(spec, (source / upstream).read_bytes(), relative, sha))
-            # プラグインのスキルは同梱のスクリプトを直接起動するので、実行権限も引き継ぐ。
-            if spec.kind == "plugin" and mode == _EXECUTABLE_MODE:
-                target.chmod(0o755)
-        if spec.kind == "plugin":
-            _ = (staging / _RECORD).write_text(record(spec, sha, _root_license(files) or "LICENSE"), encoding="utf-8")
+            body = (source / upstream).read_bytes()
+            if header(spec, relative, sha) is not None:
+                body = annotate(spec, body.decode("utf-8"), relative, sha).encode("utf-8")
+            _ = target.write_bytes(body)
         shutil.rmtree(retired, ignore_errors=True)
         if destination.exists():
             _ = destination.rename(retired)
@@ -263,8 +200,8 @@ def _spec_for(destination: str, config: Path) -> Spec:
 
 
 def run(args: Sequence[str], config: Path = CONFIG, root: Path = ROOT) -> Literal[0, 1, 2]:
-    if len(args) != 2:  # ruff: ignore[magic-value-comparison] - 引数は取り込み先と clone したディレクトリの2つ
-        _ = sys.stderr.write("使い方: python tools/vendor_skill.py <取り込み先> <clone したディレクトリ>\n")
+    if len(args) != 2:  # ruff: ignore[magic-value-comparison] - 引数は写す先と clone したディレクトリの2つ
+        _ = sys.stderr.write("使い方: python tools/vendor_skill.py <写す先> <clone したディレクトリ>\n")
         return 2
     try:
         spec = _spec_for(args[0], config)
@@ -272,7 +209,7 @@ def run(args: Sequence[str], config: Path = CONFIG, root: Path = ROOT) -> Litera
     except VendorError as error:
         _ = sys.stderr.write(f"{error}\n")
         return 1
-    _ = sys.stdout.write(f"{spec.repository}@{sha} の {spec.path} を {spec.destination} に取り込みました\n")
+    _ = sys.stdout.write(f"{spec.repository}@{sha} の {spec.path} を {spec.destination} へ写しました\n")
     return 0
 
 
