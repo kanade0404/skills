@@ -5,9 +5,11 @@
 
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
+from stat import S_ISDIR
 from typing import TYPE_CHECKING
 
 from protocol import parse_object, string
@@ -128,6 +130,17 @@ def _parse_arguments(words: Sequence[Word], short: Mapping[str, str], long: froz
     return _Arguments(tuple(positional), tuple(flags))
 
 
+def _is_directory(path: Path) -> bool:
+    try:
+        return S_ISDIR(path.stat().st_mode)
+    except OSError:  # ない場所、長すぎる名前、権限のない場所など
+        return False
+
+
+def _program(name: str | None) -> str | None:
+    return name.rpartition("/")[2] if name else None
+
+
 class _Shell:
     def __init__(self, cwd: Path, home: str) -> None:
         self.submissions: list[Submission] = []
@@ -158,6 +171,15 @@ class _Shell:
             self._cwd_group = ()
         self._cwd_lost_by = frozenset() if command.operator in _ENDS_LIST else self._cwd_lost_by - PIPES
 
+    def _follow_branch(self, name: str | None) -> None:
+        """If の片方だけで cd したあとは、今のディレクトリを分からないことにする."""
+        if name == "if":
+            self._cwd_before_branch.append(self._cwd)
+        elif name in _BRANCH_ENDS and [self._cwd] != self._cwd_before_branch[-1:]:
+            self._cwd = None
+        if name == "fi":
+            del self._cwd_before_branch[-1:]
+
     def _visit(self, command: Command) -> None:
         # シェルはコマンドを始める前に出力先のファイルを空にするので、先に数える。
         for redirect in command.redirects:
@@ -167,21 +189,21 @@ class _Shell:
         words = list(command.words)
         while words:
             name = self._resolve(words[0])
+            if name is not None and name.startswith("-"):  # sudo -u me gh のように、前のコマンドに付くオプション
+                start = next((index for index, word in enumerate(words) if _program(self._resolve(word)) == "gh"), 0)
+                if start:
+                    del words[:start]
+                    continue
             if name in _LOOPS:
                 self._files_trusted = False
-            if name == "if":
-                self._cwd_before_branch.append(self._cwd)
-            elif name in _BRANCH_ENDS and [self._cwd] != self._cwd_before_branch[-1:]:
-                self._cwd = None
-            if name == "fi":
-                del self._cwd_before_branch[-1:]
+            self._follow_branch(name)
             if name not in _PREFIXES and _BEFORE_COMMAND.match(leading_text(words[0])) is None:
                 self._execute(command, name, words[1:])
                 return
             _ = words.pop(0)
 
     def _execute(self, command: Command, name: str | None, arguments: list[Word]) -> None:
-        program = name.rpartition("/")[2] if name else None
+        program = _program(name)
         if program == "gh":
             self._gh(command, arguments)
         elif program == "cd":
@@ -201,9 +223,11 @@ class _Shell:
 
     def _cd(self, command: Command, arguments: list[Word]) -> None:
         target = self._resolve(arguments[0]) if len(arguments) == 1 else None
-        path = None if target is None else self._path(target)
+        joined = None if target is None else self._path(target)
+        # シェルの cd は、シンボリックリンクをたどる前の名前で .. を解く。
+        path = None if joined is None else Path(os.path.normpath(joined))
         certain = command.operator not in {"||", *PIPES}
-        self._cwd = path if certain and path is not None and path.is_dir() else None
+        self._cwd = path if certain and path is not None and _is_directory(path) else None
         self._cwd_group = command.group
         self._cwd_lost_by = _IN_SUBSHELL | ({"||", *_ENDS_LIST} if command.operator == "&&" else set())
 

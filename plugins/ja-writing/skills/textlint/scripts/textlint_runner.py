@@ -107,7 +107,7 @@ def _which(command: str, env: Mapping[str, str]) -> str:
 
 
 def _run(
-    command: list[str], *, cwd: Path, env: Mapping[str, str], request: str = "", deadline: float | None = None
+    command: list[str], *, cwd: Path, env: Mapping[str, str], stdin_text: str = "", deadline: float | None = None
 ) -> subprocess.CompletedProcess[str]:
     """コマンドを動かす。deadline(time.monotonic() の値)を過ぎたら、コマンドが起動した子もまとめて止める."""
     remaining = None if deadline is None else deadline - time.monotonic()
@@ -125,7 +125,7 @@ def _run(
         start_new_session=deadline is not None,
     ) as process:
         try:
-            output, error = process.communicate(request, timeout=remaining)
+            output, error = process.communicate(stdin_text, timeout=remaining)
         except BaseException as reason:
             if deadline is not None:
                 with suppress(ProcessLookupError, PermissionError):
@@ -258,7 +258,9 @@ def _run_kernel(
         "depsDir": str(directory),
         "items": [{"filePath": doc.file_path, "ext": _ext(doc.file_path), "text": doc.text} for doc in documents],
     }
-    result = _run([bun, *_BUN_RUN, str(RUNNER)], cwd=directory, env=env, request=json.dumps(request), deadline=deadline)
+    result = _run(
+        [bun, *_BUN_RUN, str(RUNNER)], cwd=directory, env=env, stdin_text=json.dumps(request), deadline=deadline
+    )
     response = parse_object(result.stdout) if result.returncode == 0 else None
     if response is None:
         msg = f"kernel ランナーが失敗しました\n{result.stderr or result.stdout}"

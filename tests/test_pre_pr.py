@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 import time
 from typing import TYPE_CHECKING
@@ -11,7 +10,7 @@ import pytest
 import pre_pr
 from pr_submission import BODY, TITLE, Submission
 from protocol import as_object, integer, objects, parse_object, string
-from support import CLEAN, set_stdin, write_executable
+from support import CLEAN, is_running, set_stdin, write_executable
 from textlint_runner import SKILL_ROOT, Message
 
 if TYPE_CHECKING:
@@ -34,17 +33,6 @@ LINK_AFTER = "リンクの後にスペースを入れません。"
 @pytest.fixture
 def env(tmp_path: Path, real_env: dict[str, str]) -> dict[str, str]:
     return {**real_env, "HOME": str(tmp_path), "XDG_CACHE_HOME": str(tmp_path / "cache")}
-
-
-def is_running(pid: int) -> bool:
-    """終わったプロセスは、init に回収されるまで少しの間残ることがある."""
-    for _attempt in range(50):
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
-            return False
-        time.sleep(0.1)
-    return True
 
 
 def bash(command: str, session_id: str | None = "s") -> str:

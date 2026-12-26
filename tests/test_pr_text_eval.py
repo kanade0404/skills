@@ -17,7 +17,7 @@ import pr_text_eval
 from eval_tasks import TASKS, PullText, substitute
 from pr_text_eval import EvalError
 from protocol import parse_object
-from support import write_executable
+from support import is_running, write_executable
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -212,12 +212,6 @@ def wait_until(condition: Callable[[], bool]) -> None:
     while not condition():
         assert time.monotonic() < deadline
         time.sleep(0.02)
-
-
-def is_running(pid: int) -> bool:
-    """終わったが親に回収されていないプロセスは、動いていないとみなす."""
-    state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True, check=False).stdout  # ruff: ignore[subprocess-without-shell-equals-true, start-process-with-partial-path] - 自分で起動したプロセスを見る
-    return state.strip()[:1] not in {"", "Z"}
 
 
 class TestRunClaude:

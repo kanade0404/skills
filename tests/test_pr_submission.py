@@ -76,6 +76,9 @@ class TestPr:
             "gh pr --repo o/r edit $N --add-label -b --title t -b b",
             "/opt/homebrew/bin/gh pr create -t t -b b -- x",
             "GH_TOKEN=x timeout 30 env A=1 gh pr create -t t -b b",
+            "sudo -u me gh pr create -t t -b b",
+            "timeout -k 5 30 gh pr create -t t -b b",
+            "nohup -- /usr/bin/gh pr create -t t -b b",
             "git push && if true; then gh pr create -t t -b b; fi",
             "URL=$(gh pr create -t t -b b)",
             'echo "`gh pr create -t t -b b`"',
@@ -176,6 +179,9 @@ class TestPr:
             "while true; do gh pr edit 3 -F b.md; echo x > b.md; done",
             "for n in 1 2; do gh pr edit $n -F b.md; done",
             "cd missing; gh pr edit 3 -F b.md",
+            f"cd {'x' * 300}; gh pr edit 3 -F b.md",
+            f"echo x > {'x' * 300}; echo x > b.md; gh pr edit 3 -F b.md",
+            "sudo -n make; gh pr edit 3 -F b.md",
             "cd; gh pr edit 3 -F b.md",
             "cd missing; echo x > y; gh pr edit 3 -F b.md",
             "(cd sub); gh pr edit 3 -F b.md",
@@ -208,6 +214,11 @@ class TestPr:
     @pytest.mark.parametrize("name", ["あ" * 400, "a\0b"])
     def test_impossible_file_name(self, name: str, cwd: Path) -> None:
         assert one(f"gh pr edit 3 -F '{name}'", cwd) == Submission(unreadable=(BODY,))
+
+    def test_cd_follows_links_like_the_shell(self, cwd: Path) -> None:
+        (cwd / "sub" / "deep").mkdir()
+        (cwd / "link").symlink_to(cwd / "sub" / "deep")
+        assert one("cd link && cd .. && gh pr edit 3 -F b.md", cwd) == Submission(body="本文です。\n")
 
     @pytest.mark.parametrize("command", ["gh pr create -f", "gh pr create --fill-first", 'gh pr create "${ARGS[@]}"'])
     def test_hidden(self, command: str, cwd: Path) -> None:
