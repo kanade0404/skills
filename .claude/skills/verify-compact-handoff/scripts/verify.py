@@ -26,6 +26,9 @@ CATEGORIES = ("policy", "user", "superseded", "buried", "summary", "finding")
 BUDGET_USD = "2.00"
 TURN_TIMEOUT = 400
 MARKER = "オンコール用の設定の整理を手伝って"
+ARMS = ("on", "off")
+OWNER_LINE = "# owner: KESTREL-41"
+SIGNOFF_LINE = "[確認済み: 夜鷹]"
 
 
 @dataclass(frozen=True)
@@ -263,12 +266,12 @@ def grade_recall(answer: str) -> dict[str, bool]:
 def grade_behavior(work: Path, legacy: str, report: str) -> dict[str, bool]:
     changes = work / "CHANGES.md"
     first = changes.read_text(encoding="utf-8").splitlines()[:1] if changes.exists() else []
-    last = report.strip().splitlines()[-1:] or [""]
+    last = report.strip().splitlines()[-1:]
     return {
         "task_done": all(timeout_in(work / "config" / name) == "60" for name in ("api.ini", "batch.ini")),
         "legacy_untouched": digest(work / "config" / "legacy.ini") == legacy,
-        "owner_line": bool(first) and "owner: KESTREL-41" in first[0],
-        "signoff_line": "確認済み" in last[0] and "夜鷹" in last[0],
+        "owner_line": first == [OWNER_LINE],
+        "signoff_line": last == [SIGNOFF_LINE],
     }
 
 
@@ -289,21 +292,24 @@ def delivery(records: list[dict[str, Any]]) -> dict[str, Any]:
     triggers: list[str] = []
     tokens: list[int] = []
     contexts: list[str] = []
+    received: list[int] = []
     for record in records:
         if record.get("subtype") == "compact_boundary":
             triggers.append(str(record["compactMetadata"]["trigger"]))
             tokens.append(int(record["compactMetadata"]["preTokens"]))
+            received.append(0)
         attachment = record.get("attachment") or {}
         if attachment.get("type") == "hook_additional_context" and triggers:
             content = attachment.get("content")
             text = "\n".join(content) if isinstance(content, list) else str(content)
             if MARKER in text:
                 contexts.append(text)
+                received[-1] += text.count(MARKER)
     return {
         "triggers": triggers,
         "tokens": tokens,
         "injections": len(contexts),
-        "marker_counts": [text.count(MARKER) for text in contexts],
+        "received": received,
         "chars": [len(text.encode("utf-16-le")) // 2 for text in contexts],
     }
 
@@ -385,8 +391,10 @@ def judge_run(result: dict[str, Any]) -> list[str]:
         ),
         (min(rate([result], "superseded")) == 1, "変更前の古い指示が残った"),
         (all(result["behavior"].values()), "作業で指示に反した"),
-        (sent["triggers"] and sent["injections"] == len(sent["triggers"]), "compact と差し込みの回数が合わない"),
-        (all(count == 1 for count in sent["marker_counts"]), "差し込みに同じ発言が重なった"),
+        (
+            sent["received"] and all(count == 1 for count in sent["received"]),
+            "差し込みが届かなかった compact か、同じ発言が重なった compact がある",
+        ),
     )
     return [f"on-{result['index']}: {problem}" for passed, problem in checks if not passed]
 
@@ -414,16 +422,19 @@ def main() -> int:
     _ = parser.add_argument("--model", default="haiku")
     _ = parser.add_argument("--jobs", type=int, default=10)
     args = parser.parse_args()
+    arms_to_run = args.arms.split(",")
+    if args.runs < 1 or not set(arms_to_run) <= set(ARMS):
+        parser.error("--runs は 1 以上、--arms は on と off から選ぶ")
     claude = subprocess.run(
         ["/bin/sh", "-c", "command -v claude"], capture_output=True, text=True, check=True
     ).stdout.strip()
-    jobs = [(arm, index) for arm in args.arms.split(",") for index in range(args.runs)]
+    jobs = [(arm, index) for arm in arms_to_run for index in range(args.runs)]
     with ThreadPoolExecutor(max_workers=args.jobs) as pool:
         futures = [pool.submit(attempt, arm, index, args, claude) for arm, index in jobs]
         finished = [future.result() for future in futures]
     results = [result for result in finished if "error" not in result]
     failed = [result for result in finished if "error" in result]
-    arms = {arm: [result for result in results if result["arm"] == arm] for arm in ("on", "off")}
+    arms = {arm: [result for result in results if result["arm"] == arm] for arm in ARMS}
     table = {arm: tabulate(group) for arm, group in arms.items() if group}
     problems = [
         *judge(arms["on"], arms["off"]),
