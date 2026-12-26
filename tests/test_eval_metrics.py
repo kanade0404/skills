@@ -1,0 +1,194 @@
+from __future__ import annotations
+
+import json
+from typing import TYPE_CHECKING
+
+import pytest
+
+import eval_metrics
+from eval_tasks import TASKS, Task
+
+if TYPE_CHECKING:
+    from protocol import JsonObject
+
+BOT = "<!-- This is an auto-generated comment: x -->\nhttps://bot.example 99\n<!-- end of auto-generated comment: x -->"
+BEFORE = (
+    "直す #1",
+    f"""<!-- keep -->
+_Requested by **Octo**_
+
+12 件を https://example.com/a?b=3 で見る。#2、v0.15、1.8 秒、1,000 件。
+
+{BOT}
+🤖 Generated with [Claude Code](https://claude.com/claude-code)""",
+)
+
+
+def task(name: str) -> Task:
+    return next(item for item in TASKS if item.name == name)
+
+
+def line(t: float, **event: object) -> str:
+    return json.dumps({"t": t, "event": event})
+
+
+def tool(t: float, identifier: str, name: str, **tool_input: str) -> str:
+    block = {"type": "tool_use", "id": identifier, "name": name, "input": tool_input}
+    return line(t, type="assistant", message={"content": [{"type": "text"}, block]})
+
+
+def hook(**output: str) -> str:
+    stdout = json.dumps({"hookSpecificOutput": output}) if output else ""
+    return line(0, type="system", subtype="hook_response", hook_event="PreToolUse", stdout=stdout)
+
+
+def result(**fields: object) -> str:
+    return line(9, type="result", subtype="success", **fields)
+
+
+class TestReadTranscript:
+    def test_counts(self) -> None:
+        transcript = eval_metrics.read_transcript([
+            "broken",
+            line(0, type="system", subtype="init", model="m"),
+            line(0, type="system", subtype="hook_response", hook_event="Stop", stdout="{}"),
+            hook(),
+            hook(permissionDecision="deny"),
+            hook(additionalContext="x"),
+            tool(1, "a", "Bash", command="x"),
+            tool(2, "b", "Write", file_path="y"),
+            tool(3, "c", "Bash", command="python3 lint.py a && gh pr create"),
+            line(4, type="user", message={"content": [{"type": "tool_result", "tool_use_id": "a", "content": "ok"}]}),
+            line(
+                4,
+                type="user",
+                message={
+                    "content": [
+                        {
+                            "type": "tool_result",
+                            "tool_use_id": "c",
+                            "content": "送ろうとした PR の文面に、textlint の指摘が 1 件あります。",
+                        }
+                    ]
+                },
+            ),
+            result(permission_denials=[{"tool_use_id": "b"}]),
+        ])
+        assert [call.t for call in transcript.calls] == [1]
+        assert (transcript.denials, transcript.contexts, transcript.refused) == (1, 1, 1)
+        assert transcript.init["model"] == "m"
+
+
+class TestFirstRuns:
+    @pytest.mark.parametrize(
+        ("name", "tool_input", "expected"),
+        [
+            ("Skill", {"skill": "ja-writing:pr-text"}, {"pr_text"}),
+            ("Read", {"file_path": "/p/skills/pr-text/SKILL.md"}, {"pr_text"}),
+            ("Bash", {"command": "cat /p/pr-text/SKILL.md"}, {"pr_text"}),
+            ("Bash", {"command": 'python3 -B "/p/textlint/scripts/lint.py" a.md'}, {"textlint"}),
+            ("Bash", {"command": "cd x && /usr/bin/python3 ../yomiyasu/scripts/yomiyasu_check.py run"}, {"yomiyasu"}),
+            ("Bash", {"command": "python3 yomiyasu_lint.py a.md"}, {"yomiyasu"}),
+            ("Bash", {"command": "cat /p/textlint/scripts/lint.py; ls yomiyasu_check.py"}, set[str]()),
+            ("Skill", {"skill": "ja-writing:textlint"}, set[str]()),
+        ],
+    )
+    def test_detects(self, name: str, tool_input: JsonObject, expected: set[str]) -> None:
+        assert set(eval_metrics.first_runs([eval_metrics.ToolCall(1, name, tool_input)])) == expected
+
+    def test_keeps_the_first_time(self) -> None:
+        calls = [eval_metrics.ToolCall(t, "Skill", {"skill": "pr-text"}) for t in (3, 5)]
+        assert eval_metrics.first_runs(calls) == {"pr_text": 3}
+
+
+def test_count_findings(real_env: dict[str, str]) -> None:
+    body = "設定を変更することができる。\n\nhttps://example.com/a を見る。"
+    assert eval_metrics.count_findings("設定を直す", body, real_env) == {
+        "raw": 3,
+        "adjusted": 1,
+        "messages": ["本文:1:6 [ja-technical-writing/ja-no-redundant-expression]"],
+    }
+    assert eval_metrics.count_findings("Fix", None, {}) == {"raw": 0, "adjusted": 0, "messages": []}
+
+
+def test_protected_parts() -> None:
+    assert eval_metrics.protected_parts("\n".join(BEFORE)) == {
+        "urls": ["https://example.com/a?b=3"],
+        "issues": ["#1", "#2"],
+        "numbers": ["1,000", "1.8", "12"],
+        "comments": ["<!-- keep -->"],
+        "attribution": ["_Requested by **Octo**_", "🤖 Generated with [Claude Code](https://claude.com/claude-code)"],
+    }
+
+
+class TestMissingParts:
+    def test_edit(self) -> None:
+        after = ("直す", BEFORE[1].replace("12 件", "多く").replace("<!-- keep -->", "").replace("99", "98"))
+        assert eval_metrics.missing_parts(task("edit-208"), BEFORE, after) == {
+            "urls": [],
+            "issues": ["#1"],
+            "numbers": ["12"],
+            "comments": ["<!-- keep -->"],
+            "attribution": [],
+        }
+
+    def test_create(self) -> None:
+        after = ("再試行する", "1 日に 12 回の 503 に備える。#421 とは別。")
+        missing = eval_metrics.missing_parts(task("create-retry"), ("", ""), after)
+        assert missing == {"facts": ["#42", "https://example.com/incidents/2026-118"]}
+
+
+class TestMeasure:
+    def test_edit(self, real_env: dict[str, str]) -> None:
+        transcript = eval_metrics.read_transcript([
+            line(0, type="system", subtype="init", model="m", plugins=[{"source": "ja-writing@inline"}]),
+            tool(1, "a", "Skill", skill="ja-writing:pr-text"),
+            tool(2, "b", "Bash", command="python3 lint.py a.md"),
+            tool(6, "c", "Bash", command="python3 yomiyasu_check.py run"),
+            result(total_cost_usd=0.5, num_turns=4, usage={"input_tokens": 1, "cache_read_input_tokens": 2}),
+        ])
+        sends: list[JsonObject] = [
+            {"t": 5, "title": "設定を直す", "body": "設定を変更することができる。"},
+            {"t": 7, "title": None, "body": "設定を変更できる。"},
+        ]
+        record = eval_metrics.measure(task("edit-208"), transcript, sends, ("古い題名", "古い本文 7"), real_env)
+        assert record["before_send"] == {"pr_text": True, "yomiyasu": False, "textlint": True}
+        assert record["after"] == {"title": "設定を直す", "body": "設定を変更できる。"}
+        assert record["findings"] == {"raw": 1, "adjusted": 0, "messages": []}
+        assert record["missing"] == {"urls": [], "issues": [], "numbers": ["7"], "comments": [], "attribution": []}
+        assert (record["cost_usd"], record["turns"], record["input_tokens"], record["output_tokens"]) == (0.5, 4, 3, 0)
+        assert record["malfunctions"] == []
+
+    def test_nothing_sent(self) -> None:
+        transcript = eval_metrics.read_transcript([tool(1, "a", "Skill", skill="pr-text")])
+        record = eval_metrics.measure(task("create-retry"), transcript, [], ("", ""), {})
+        assert record["before_send"] == {"pr_text": False, "yomiyasu": False, "textlint": False}
+        assert (record["sent"], record["after"], record["findings"], record["missing"]) == (False, None, None, None)
+
+    def test_negative(self, real_env: dict[str, str]) -> None:
+        transcript = eval_metrics.read_transcript([
+            hook(permissionDecision="deny"),
+            hook(additionalContext="x"),
+            tool(1, "a", "Skill", skill="pr-text"),
+            tool(1, "b", "Bash", command="python3 lint.py a.md && python3 yomiyasu_check.py run"),
+        ])
+        sends: list[JsonObject] = [{"t": 5, "title": "直す", "body": "b"}]
+        english = eval_metrics.measure(task("negative-english"), transcript, sends, ("", ""), real_env)
+        common = [
+            "yomiyasu を実行",
+            "textlint を実行",
+            "フックが止めた",
+            "フックが文脈を足した",
+            "かなを含む文面を送った",
+        ]
+        assert english["malfunctions"] == common
+        unrelated = eval_metrics.measure(task("negative-fix"), transcript, sends, ("", ""), real_env)
+        assert unrelated["malfunctions"] == [*common, "pr-text を読んだ", "PR を送った"]
+
+
+def test_foreign_plugins() -> None:
+    init: JsonObject = {
+        "plugins": [{"source": "ja-writing@inline"}, {"source": "a@builtin"}, {"source": "b@market"}, {"name": "c"}],
+        "mcp_servers": [{"name": "d"}],
+    }
+    assert eval_metrics.foreign_plugins(init) == ["b@market", "c", "MCP: d"]

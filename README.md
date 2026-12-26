@@ -133,4 +133,10 @@ CI と同じ検査は次のとおり。
 
 ruff と oxlint で外したルールは、それぞれ `pyproject.toml` と `.oxlintrc.json` に理由を書いている。上流から写したスキルは手を加えないので検査しない。
 
+`pr-text` スキルと PreToolUse フックの効果は、`tools/pr_text_eval/run.sh` で測る。ログイン済みの Claude Code をヘッドレスで動かし、「なし」「スキルだけ」「スキルとフック」の 3 条件を同じ課題で比べる。`gh` は記録するだけの偽物に置き換えるので、GitHub には書き込まない。結果は `.verify-evidence/pr-text-eval/` に残る。PR の文面が入るので、コミットしない。
+
+```
+tools/pr_text_eval/run.sh --id first --model sonnet --runs 5
+```
+
 PR のチェックは、`.github/workflows/automerge-gate.yml` の[pkgdeps/automerge-gate](https://github.com/pkgdeps/automerge-gate)で 1 つのチェック `automerge-gate/all-passed` にまとめる。リポジトリが公開でフォークからの PR を受けるので、public モードで動かす。CodeRabbit のチェックはレビューしなくても skipped や neutral で通るので集約から除き、レビューの確認は productivity の `coderabbit-review-gate` で行う。コメントで動く `claude.yml` もコミットの検査ではないので除いている。
