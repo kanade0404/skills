@@ -20,7 +20,7 @@
 
 - Claude Code でこの marketplace から `productivity` を入れると、pstack も入る
 - pstack がない環境では、`productivity` も読み込まれない。クラウドで使うには、claude.ai のプラグイン設定で pstack も有効にする
-- pstack の版を上げるには、上流のコミットを見直して `sha` を書き換える
+- pstack のバージョンを上げるには、上流のコミットを見直して `sha` を書き換える
 
 ## 検討した代替案
 

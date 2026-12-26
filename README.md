@@ -93,9 +93,9 @@ Claude Code と Codex では、次のフックが動く。括弧の中は Claude
 
 設計、実装、検証を厳密に進めるための、Lauren Tan のスキルとサブエージェント。普段は `/pstack:poteto-mode <作業>` から始める。どのスキルを使うか迷ったら `/pstack:poteto-help` で聞く。
 
-このリポジトリに pstack のファイルは置いていない。`.claude-plugin/marketplace.json` に[cursor/plugins](https://github.com/cursor/plugins/tree/main/harness/pstack/claude-code)（MIT）への参照だけを書き、Claude Code が入れるときに上流から取得する。取得するコミットは `sha` で固定しているので、上流の変更は自動では入らない。版を上げるときは、新しいコミットの内容を見直してから `sha` を書き換える。
+このリポジトリに pstack のファイルは置いていない。`.claude-plugin/marketplace.json` に[cursor/plugins](https://github.com/cursor/plugins/tree/main/harness/pstack/claude-code)（MIT）への参照だけを書き、Claude Code が入れるときに上流から取得する。取得するコミットは `sha` で固定しているので、上流の変更は自動では入らない。バージョンを上げるときは、新しいコミットの内容を見直してから `sha` を書き換える。
 
-参照しているのは上流が Claude Code 用に生成したものなので、Claude Code 専用とする。Codex での動作は確かめていない。Cursor の一覧には載せていないので、Cursor では上流の pstack を使う。
+参照しているのは上流が Claude Code 用に生成したものなので、Claude Code 専用とする。Codex でも一覧には出るが、動作は確かめていない。Codex で `productivity` を入れても、pstack は一緒に入らない。Cursor の一覧には載せていないので、Cursor では上流の pstack を使う。
 
 `productivity` を入れると、pstack も入る。
 
