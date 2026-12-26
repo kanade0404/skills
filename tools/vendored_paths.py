@@ -2,7 +2,7 @@
 
 使い方:
 
-    python3 tools/vendored_paths.py sync     # pyproject.toml と .coderabbit.yaml の印の間を書き直す
+    python3 tools/vendored_paths.py sync     # pyproject.toml と .coderabbit.config.ts の印の間を書き直す
     python3 tools/vendored_paths.py semgrep  # semgrep の --exclude の引数を1行ずつ出す
     python3 tools/vendored_paths.py ast-grep # ast-grep scan の --globs の引数を1行ずつ出す
     python3 tools/vendored_paths.py review   # PR レビューで除くディレクトリを、読点で区切って出す
@@ -20,11 +20,12 @@ if TYPE_CHECKING:
     from pathlib import Path
     from typing import Literal
 
-BEGIN = "# BEGIN tools/vendored.json (tools/vendored_paths.py sync が書く)"
-END = "# END tools/vendored.json"
-TARGETS: dict[str, Callable[[str], str]] = {
-    "pyproject.toml": lambda destination: f'"{destination}",',
-    ".coderabbit.yaml": lambda destination: f'- "!{destination}/**"',
+BEGIN = "BEGIN tools/vendored.json (tools/vendored_paths.py sync が書く)"
+END = "END tools/vendored.json"
+# ファイルごとの、印を書くコメントの記号と、除外を1行にする関数。
+TARGETS: dict[str, tuple[str, Callable[[str], str]]] = {
+    "pyproject.toml": ("#", lambda destination: f'"{destination}",'),
+    ".coderabbit.config.ts": ("//", lambda destination: f'"!{destination}/**",'),
 }
 
 
@@ -36,12 +37,13 @@ def destinations(config: Path = CONFIG) -> list[str]:
     return sorted(load_specs(config))
 
 
-def render(text: str, lines: Sequence[str], name: str) -> str:
+def render(text: str, lines: Sequence[str], name: str, comment: str) -> str:
     rows = text.split("\n")
-    begin = next((index for index, row in enumerate(rows) if row.strip() == BEGIN), None)
-    end = next((index for index, row in enumerate(rows) if row.strip() == END), None)
+    first, last = f"{comment} {BEGIN}", f"{comment} {END}"
+    begin = next((index for index, row in enumerate(rows) if row.strip() == first), None)
+    end = next((index for index, row in enumerate(rows) if row.strip() == last), None)
     if begin is None or end is None or end < begin:
-        msg = f"{name} に「{BEGIN}」と「{END}」の印がありません"
+        msg = f"{name} に「{first}」と「{last}」の印がありません"
         raise SyncError(msg)
     indent = rows[begin][: len(rows[begin]) - len(rows[begin].lstrip())]
     return "\n".join([*rows[: begin + 1], *(indent + line for line in lines), *rows[end:]])
@@ -50,7 +52,9 @@ def render(text: str, lines: Sequence[str], name: str) -> str:
 def sync(root: Path = ROOT, config: Path = CONFIG, *, write: bool = True) -> list[str]:
     names = destinations(config)
     current = {name: (root / name).read_text(encoding="utf-8") for name in TARGETS}
-    rendered = {name: render(current[name], [*map(line, names)], name) for name, line in TARGETS.items()}
+    rendered = {
+        name: render(current[name], [*map(line, names)], name, comment) for name, (comment, line) in TARGETS.items()
+    }
     stale = {name: text for name, text in rendered.items() if text != current[name]}
     if write:
         _ = [(root / name).write_text(text, encoding="utf-8") for name, text in stale.items()]

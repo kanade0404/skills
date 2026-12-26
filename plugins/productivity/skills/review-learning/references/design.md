@@ -133,4 +133,4 @@ CI は Semgrep も動かすが、CodeRabbit では Semgrep を動かさないの
 CodeRabbit の `knowledge_base.code_guidelines` は、`CLAUDE.md`、`AGENTS.md`、`.claude/rules/**/*.md` などを既定で読み、外す設定は無い。
 このリポジトリは、これらをリポジトリに入れていない。
 手元の `.claude/rules/` は git の管理の外なので、CodeRabbit には届かない。
-規則は、指示ファイルではなく `harness/review-rules.json` から `.coderabbit.yaml` に写す。
+規則は、指示ファイルではなく `harness/review-rules.json` から `.coderabbit.config.ts` に写す。

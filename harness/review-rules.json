@@ -57,7 +57,7 @@
       "id": "unverified-comment-author",
       "class": "unverified-comment-author",
       "level": "path_instructions",
-      "enforcer": ".coderabbit.yaml",
+      "enforcer": ".coderabbit.config.ts",
       "scope": "plugins/**/scripts/*.py",
       "evidence": {
         "records": ["local:security-guidance:a8a14651274151f4", "coderabbit:33569afdf8224158cd71ff17"],

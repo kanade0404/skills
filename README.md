@@ -157,7 +157,7 @@ uv run python tools/vendor_skill.py <tools/vendored.json の destination> /tmp/u
 
 git に記録されたファイルだけを写し、シンボリックリンクは拒否する。新しい写しが完成してから既存の写しと置き換えるので、途中で失敗しても既存の写しは残る。
 
-写したスキルは、検査とレビューの対象から外す。`tools/vendored.json` に項目を足したり消したりしたら、`python3 tools/vendored_paths.py sync` で `pyproject.toml` と `.coderabbit.yaml` の除外を書き直す。書き直し忘れはテストで落ちる。semgrep と Claude の PR レビューは、実行するたびに `tools/vendored.json` を読む。
+写したスキルは、検査とレビューの対象から外す。`tools/vendored.json` の項目を変えたら、`python3 tools/vendored_paths.py sync` で `pyproject.toml` と `.coderabbit.config.ts` の除外を書き直す。書き直し忘れはテストで落ちる。semgrep と Claude の PR レビューは、実行するたびに `tools/vendored.json` を読む。
 
 ## 開発
 
@@ -166,6 +166,7 @@ git に記録されたファイルだけを写し、シンボリックリンク�
 ```
 nix develop
 uv sync
+bun install --frozen-lockfile --ignore-scripts
 bun install --frozen-lockfile --ignore-scripts --cwd plugins/ja-writing/skills/textlint
 ```
 
@@ -178,6 +179,7 @@ CI と同じ検査は次のとおり。
 | Python | `uv run basedpyright` | 全ルール（`all`） |
 | Python | `uv run pytest` と `uv run --python 3.9 pytest` | 警告をエラーにし、分岐カバレッジ 100% を求める |
 | TypeScript | `bun --bun run --cwd plugins/ja-writing/skills/textlint check` | tsc（strict と追加フラグ）、oxfmt、oxlint（nursery を含む全カテゴリ、型を使うルールを含む） |
+| CodeRabbit の設定 | `bun --bun run check` | `.coderabbit.config.ts` の tsc と、`profile` が `assertive` であること、これより優先される `.coderabbit.yaml`・`.coderabbit.yml` がルートに無いこと |
 | 全体 | `semgrep scan ...`（引数は `.github/workflows/ci.yml`） | semgrep の python・security-audit・secrets・github-actions・typescript |
 | 全体 | `uv run ast-grep test --skip-snapshot-tests` と `uv run ast-grep scan ...`（引数は `.github/workflows/ci.yml`） | レビューの指摘から昇格させた `harness/ast-grep/review-rules/` の規則 |
 

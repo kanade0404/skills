@@ -25,8 +25,8 @@ def config(tmp_path: Path) -> Path:
 def root(tmp_path: Path) -> Path:
     directory = tmp_path / "root"
     directory.mkdir()
-    _ = (directory / "pyproject.toml").write_text(f'x = [\n  {BEGIN}\n  "old",\n  {END}\n]\n', encoding="utf-8")
-    _ = (directory / ".coderabbit.yaml").write_text(f"f:\n    {BEGIN}\n    {END}\n", encoding="utf-8")
+    _ = (directory / "pyproject.toml").write_text(f'x = [\n  # {BEGIN}\n  "old",\n  # {END}\n]\n', encoding="utf-8")
+    _ = (directory / ".coderabbit.config.ts").write_text(f"[\n    // {BEGIN}\n    // {END}\n]\n", encoding="utf-8")
     return directory
 
 
@@ -36,25 +36,25 @@ def test_repository_is_in_sync() -> None:
 
 class TestRender:
     def test_replaces_between_markers_with_indent(self) -> None:
-        text = f"a\n  {BEGIN}\n  old\n  {END}\nb"
-        assert vendored_paths.render(text, ["x", "y"], "f") == f"a\n  {BEGIN}\n  x\n  y\n  {END}\nb"
+        text = f"a\n  # {BEGIN}\n  old\n  # {END}\nb"
+        assert vendored_paths.render(text, ["x", "y"], "f", "#") == f"a\n  # {BEGIN}\n  x\n  y\n  # {END}\nb"
 
-    @pytest.mark.parametrize("text", ["a\n", f"{BEGIN}\n", f"{END}\n{BEGIN}\n"])
+    @pytest.mark.parametrize("text", ["a\n", f"# {BEGIN}\n", f"# {END}\n# {BEGIN}\n", f"// {BEGIN}\n// {END}\n"])
     def test_missing_markers(self, text: str) -> None:
         with pytest.raises(vendored_paths.SyncError, match="印がありません"):
-            _ = vendored_paths.render(text, [], "f")
+            _ = vendored_paths.render(text, [], "f", "#")
 
 
 class TestSync:
     def test_writes_stale_files(self, root: Path, config: Path) -> None:
-        assert vendored_paths.sync(root, config) == ["pyproject.toml", ".coderabbit.yaml"]
+        assert vendored_paths.sync(root, config) == ["pyproject.toml", ".coderabbit.config.ts"]
         assert '"a/s",\n  "b/s",' in (root / "pyproject.toml").read_text(encoding="utf-8")
-        assert '- "!a/s/**"\n    - "!b/s/**"' in (root / ".coderabbit.yaml").read_text(encoding="utf-8")
+        assert '"!a/s/**",\n    "!b/s/**",' in (root / ".coderabbit.config.ts").read_text(encoding="utf-8")
         assert vendored_paths.sync(root, config) == []
 
     def test_check_does_not_write(self, root: Path, config: Path) -> None:
         before = (root / "pyproject.toml").read_text(encoding="utf-8")
-        assert vendored_paths.sync(root, config, write=False) == ["pyproject.toml", ".coderabbit.yaml"]
+        assert vendored_paths.sync(root, config, write=False) == ["pyproject.toml", ".coderabbit.config.ts"]
         assert (root / "pyproject.toml").read_text(encoding="utf-8") == before
 
 

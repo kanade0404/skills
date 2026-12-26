@@ -1,0 +1,4 @@
+{
+  "extends": "./plugins/ja-writing/skills/textlint/tsconfig.json",
+  "include": [".coderabbit.config.ts", "tests/coderabbit_config.test.ts"]
+}
