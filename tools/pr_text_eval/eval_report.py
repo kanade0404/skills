@@ -110,6 +110,19 @@ def _negative_row(records: Sequence[JsonObject]) -> list[str]:
     ]
 
 
+def _hook_table(records: Sequence[JsonObject], kinds: Sequence[tuple[str, str]]) -> str:
+    rows: list[list[str]] = []
+    for kind, label in kinds:
+        group = [record for record in records if record["condition"] == "hook" and record["kind"] == kind]
+        rows.append([
+            label,
+            _share(sum(record.get("first_unreadable") is True for record in group), len(group)),
+            str(int(sum(number(record, "hook_unreadable") for record in group))),
+            _share(sum(number(record, "unchecked_sends") > 0 for record in group), len(group)),
+        ])
+    return table(["課題", "最初の送信を読めない", "読めないと伝えた回数", "検査していない文面を送った"], rows)
+
+
 def _section(
     records: Sequence[JsonObject],
     header: Sequence[str],
@@ -190,8 +203,18 @@ def render(records: Sequence[JsonObject], settings: JsonObject, planned: int) ->
         _section(current, ["すべて残った", *_PARTS.values()], main_kinds, _missing_row),
         "意味が変わっていないかは機械では判定できない。`review/` にある前後の文面を人が見て確かめる。\n",
         "## 負の課題での誤作動\n",
-        "「判定できない」は、yomiyasu か textlint を動かしたかを読み取れなかった試行の数で、誤作動には数えない。\n",
+        (
+            "「判定できない」は、yomiyasu か textlint を動かしたかを読み取れなかった試行の数で、誤作動には数えない。"
+            "英語の PR でフックが送信を読めずに止めた回数も誤作動には数えず、次の表に出す。\n"
+        ),
         _section(current, ["誤作動", "内訳", "判定できない"], negative_kinds, _negative_row),
+        "## フックが読めなかった送信\n",
+        (
+            "「スキルとフック」の条件だけの表で、分母はすべての試行。「読めないと伝えた回数」は、止めた回数と、"
+            "止めずに伝えた回数の合計。「検査していない文面を送った」は、フックが検査できないと伝えて通したか、"
+            "送信だと見分けられなかったコマンドで、偽の gh に文面が届いた試行の数。\n"
+        ),
+        _hook_table(current, (*main_kinds, negative_kinds[0])),
         "## フックと費用\n",
         _section(
             current,

@@ -54,6 +54,8 @@ _KEPT_VARIABLES = frozenset({
     "CLAUDE_CODE_USE_FOUNDRY",
 })
 _DROPPED_VARIABLE = re.compile(r"(?:CLAUDE|TEXTLINT_|YOMIYASU_|GH_|GITHUB_|GIT_|PYTHONPATH$)")
+# これがあると、gh はパイプへの出力にも色を付け、JSON として読めなくなる。
+_COLOR_VARIABLES = frozenset({"CLICOLOR_FORCE", "GH_FORCE_TTY"})
 _ORIGIN = re.compile(r"(?P<task>[\w-]+)=(?P<repo>[\w.-]+/[\w.-]+)#(?P<number>\d+)")
 _HISTORY_QUERY = """query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
@@ -111,6 +113,11 @@ class Trial:
         return f"{self.task.name}/{self.condition}/{self.run}"
 
 
+def without_color(env: Mapping[str, str]) -> dict[str, str]:
+    """本物の gh を呼ぶときの環境変数."""
+    return {**{name: value for name, value in env.items() if name not in _COLOR_VARIABLES}, "NO_COLOR": "1"}
+
+
 def _capture(command: Sequence[str], env: Mapping[str, str], cwd: Path | None = None) -> tuple[int, str]:
     """コマンドを動かし、終了コードと標準出力を返す。60 秒で終わらなければ失敗とみなす."""
     try:
@@ -148,7 +155,7 @@ def fetch_text(origin: tuple[str, int], gh: str, env: Mapping[str, str]) -> Pull
     """編集の履歴から、PR の最初の文面を読む。GitHub には書き込まない."""
     owner, _slash, name = origin[0].partition("/")
     variables = ("-f", f"owner={owner}", "-f", f"name={name}", "-F", f"number={origin[1]}")
-    code, output = _capture([gh, "api", "graphql", "-f", f"query={_HISTORY_QUERY}", *variables], env)
+    code, output = _capture([gh, "api", "graphql", "-f", f"query={_HISTORY_QUERY}", *variables], without_color(env))
     pull = (parse_object(output) or {}) if code == 0 else {}
     for key in ("data", "repository", "pullRequest"):
         pull = as_object(pull.get(key)) or {}
@@ -258,7 +265,7 @@ class Sandbox:
     def _environment(self, outer: Mapping[str, str], root: Path) -> dict[str, str]:
         kept = {
             name: value
-            for name, value in outer.items()
+            for name, value in without_color(outer).items()
             if name in _KEPT_VARIABLES or _DROPPED_VARIABLE.match(name) is None
         }
         return {

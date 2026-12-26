@@ -101,6 +101,7 @@ class TestEndToEnd:
             "| 作成 | スキルだけ | 0/2 (0%) | 2 | 0 | 0 | 0 | 0 | 0 |",
             "| 作成 | スキルとフック | 0/2 (0%) | 8 | 0 | 0 | 0 | 0 | 0 |",
             "| 英語の PR | スキルとフック | 0/2 (0%) | なし |",
+            "| 作成 | 0/2 (0%) | 0 | 0/2 (0%) |",
             "| edit-208 | 代わりの文面(自作)。理由: 編集の履歴を読めない(gh の終了コード 1) |",
         ):
             assert line in summary
@@ -186,11 +187,11 @@ class TestEndToEnd:
 
 class TestSandbox:
     def test_environment(self, tmp_path: Path, env: dict[str, str]) -> None:
-        outer = {**env, "CLAUDE_CONFIG_DIR": "/c", "TEXTLINT_CONFIG": "/t", "PYTHONPATH": "/p"}
+        outer = {**env, "CLAUDE_CONFIG_DIR": "/c", "TEXTLINT_CONFIG": "/t", "PYTHONPATH": "/p", "CLICOLOR_FORCE": "1"}
         sandbox = pr_text_eval.Sandbox(tmp_path / "box", TASKS[0], None, sys.executable, outer)
         assert sandbox.env["GH_TOKEN"] == "invalid-for-evaluation"  # ruff: ignore[hardcoded-password-string] - 使えない値
         assert sandbox.env["CLAUDE_CONFIG_DIR"] == "/c"
-        assert not {"TEXTLINT_CONFIG", "PYTHONPATH", "CLAUDE_CODE_SESSION_ID"} & sandbox.env.keys()
+        assert not {"CLICOLOR_FORCE", "TEXTLINT_CONFIG", "PYTHONPATH", "CLAUDE_CODE_SESSION_ID"} & sandbox.env.keys()
         assert sandbox.shell("command -v gh")[1].strip() == str(sandbox.bin / "gh")
         assert sandbox.shell("git log --oneline origin/main..")[1].count("\n") == 1
 
@@ -301,6 +302,17 @@ class TestFetchText:
     def test_first_version(self, env: dict[str, str]) -> None:
         text = self.fetch(env, HISTORY)
         assert (text.title, text.body, text.source) == ("最初の題名", "最初の版\n", "編集の履歴の最初の版(2026-01)")
+
+    def test_color_is_off(self, env: dict[str, str]) -> None:
+        payload = json.dumps({"data": {"repository": {"pullRequest": HISTORY}}})
+        body = (
+            "import os\n"
+            "colored = {'CLICOLOR_FORCE', 'GH_FORCE_TTY'} & os.environ.keys() or os.environ.get('NO_COLOR') != '1'\n"
+            f"print('\\x1b[1;37m' * bool(colored) + {payload!r})\n"
+        )
+        gh = write_executable(Path(env["HOME"]) / "bin", "gh", body)
+        colored = {**env, "CLICOLOR_FORCE": "1", "GH_FORCE_TTY": "80"}
+        assert pr_text_eval.fetch_text(("o/r", 1), str(gh), colored).title == "最初の題名"
 
     def test_never_edited(self, env: dict[str, str]) -> None:
         text = self.fetch(env, {"title": "a", "body": "b"})

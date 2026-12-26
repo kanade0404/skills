@@ -49,7 +49,8 @@ RECORDS = [
     record(
         "f", "negative-unrelated", "hook", status="timeout", malfunctions=["x"], sent=False, unclear_runs=["textlint"]
     ),
-    record("g", "negative-english", "hook", status="error", sent=False),
+    record("g", "negative-english", "hook", status="error", sent=False, first_unreadable=True, hook_unreadable=2),
+    record("h", "negative-english", "hook", unchecked_sends=1),
 ]
 
 
@@ -62,8 +63,8 @@ class TestRender:
     TEXT: str = eval_report.render(RECORDS, {"モデル": "m", "texts": {"edit-208": "自作"}}, 7)
 
     def test_status(self) -> None:
-        # 予定 7、記録 7(やり直しは 1 件に数える)、送信する課題 5、送信あり 2。残りの列は記録の内訳で、合計が 7 になる。
-        assert rows(self.TEXT, "試行の数", "スキルとフック") == ["| スキルとフック | 7 | 7 | 5 | 2 | 3 | 1 | 2 | 1 |"]
+        # 予定 7、記録 8(やり直しは 1 件に数える)、送信する課題 6、送信あり 3。残りの列は記録の内訳で、合計が 8 になる。
+        assert rows(self.TEXT, "試行の数", "スキルとフック") == ["| スキルとフック | 7 | 8 | 6 | 3 | 4 | 1 | 2 | 1 |"]
         assert "失敗してやり直した記録は 1 件" in self.TEXT
 
     def test_usage_counts_every_trial(self) -> None:
@@ -81,6 +82,11 @@ class TestRender:
     def test_negative(self) -> None:
         expected = "| PR を送らない作業 | スキルとフック | 2/2 (100%) | x 2、y 1 | 1 |"
         assert rows(self.TEXT, "負の課題での誤作動", "PR を送らない作業")[2] == expected
+
+    def test_unreadable(self) -> None:
+        title = "フックが読めなかった送信"
+        assert rows(self.TEXT, title, "英語の PR") == ["| 英語の PR | 1/2 (50%) | 2 | 1/2 (50%) |"]
+        assert rows(self.TEXT, title, "作成") == ["| 作成 | - | 0 | - |"]
 
     def test_cost(self) -> None:
         expected = "| 編集 | スキルとフック | 2 | 1/4 (25%) | 0 | 12 | 100 | 10 | 0.625 | 2.50 |"

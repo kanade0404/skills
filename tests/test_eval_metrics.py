@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 import eval_metrics
+import pre_pr
 from eval_tasks import TASKS, Task
 from protocol import as_object
 
@@ -76,7 +77,8 @@ class TestReadTranscript:
             result(permission_denials=[{"tool_use_id": "b"}]),
         ])
         assert [call.t for call in transcript.calls] == [1]
-        assert (transcript.denials, transcript.contexts, transcript.refused) == (1, 1, 1)
+        assert [(hook.denied, hook.text) for hook in transcript.hooks] == [(True, ""), (False, "x")]
+        assert transcript.refused == 1
         assert transcript.init["model"] == "m"
 
 
@@ -140,6 +142,14 @@ def test_protected_parts() -> None:
         "comments": ["<!-- keep -->"],
         "attribution": ["_Requested by **Octo**_", "🤖 Generated with [Claude Code](https://claude.com/claude-code)"],
     }
+
+
+def test_parts_next_to_japanese() -> None:
+    """かなや漢字に続く数を拾い、識別子、版、ハッシュの一部は拾わない."""
+    text = "辞書で24個、合計1,000件が1.8秒。p95 と edit_12 と v1.2.3 と8f49360、で0a1b2c。関連は#57の続き、abc#9 と#7x"
+    parts = eval_metrics.protected_parts(text)
+    assert parts["numbers"] == ["1,000", "1.8", "24"]
+    assert parts["issues"] == ["#57"]
 
 
 class TestMissingParts:
@@ -266,6 +276,63 @@ class TestMeasure:
         assert english["malfunctions"] == common
         unrelated = eval_metrics.measure(task("negative-fix"), transcript, sends, ("", ""), real_env)
         assert unrelated["malfunctions"] == [*common, "pr-text を読んだ", "PR を送った"]
+
+
+class TestHookReading:
+    DENIED: str = f"PR の本文は、{pre_pr.UNREADABLE}{pre_pr.UNREADABLE_DENIED}"
+    NOTICE: str = f"PR の本文は、{pre_pr.UNREADABLE}textlint で検査できませんでした。"
+
+    def measured(self, name: str, lines: list[str], *times: float) -> JsonObject:
+        sends: list[JsonObject] = [{"t": t, "title": "Raise", "body": "English"} for t in times]
+        return eval_metrics.measure(task(name), eval_metrics.read_transcript(lines), sends, ("", ""), {})
+
+    def blocked(self, t: float, identifier: str) -> str:
+        block = {"type": "tool_result", "tool_use_id": identifier, "content": self.DENIED}
+        return line(t, type="user", message={"content": [block]})
+
+    def test_denied_then_readable(self) -> None:
+        lines = [
+            tool(1, "a", "Bash", command="gh pr create -t x -F $T"),
+            hook(permissionDecision="deny", permissionDecisionReason=self.DENIED),
+            self.blocked(2, "a"),
+            tool(3, "b", "Bash", command="gh pr create -t x -F /a.md"),
+            hook(),
+        ]
+        assert [call.t for call in eval_metrics.read_transcript(lines).calls] == [3]
+        record = self.measured("negative-english", lines, 4)
+        assert (record["first_unreadable"], record["hook_unreadable"], record["unchecked_sends"]) == (True, 1, 0)
+        assert (record["hook_denials"], record["malfunctions"]) == (1, [])
+        assert self.measured("negative-fix", lines)["malfunctions"] == ["フックが止めた"]
+
+    def test_notice_lets_unchecked_text_through(self) -> None:
+        lines = [
+            tool(1, "a", "Bash", command="gh pr create -t x -F $T"),
+            hook(additionalContext=self.NOTICE),
+            tool(3, "b", "Bash", command="gh pr edit 1 -t x -F /a.md"),
+        ]
+        record = self.measured("negative-english", lines, 2, 4)
+        assert (record["first_unreadable"], record["unchecked_sends"], record["malfunctions"]) == (True, 1, [])
+
+    def test_readable_first(self) -> None:
+        lines = [
+            tool(1, "a", "Bash", command="gh pr create -t x -b y"),
+            hook(),
+            tool(3, "b", "Bash", command="gh pr edit 1 -F $T"),
+            hook(permissionDecision="deny", permissionDecisionReason=self.DENIED),
+        ]
+        assert self.measured("negative-english", lines, 2)["first_unreadable"] is False
+        found = [lines[0], hook(permissionDecision="deny", permissionDecisionReason=f"{pre_pr.FOUND} {self.DENIED}")]
+        record = self.measured("negative-english", [*found, *lines[2:]])
+        assert record["malfunctions"] == ["フックが止めた"]
+
+    def test_failed_check_and_unseen_command(self) -> None:
+        lines = [
+            tool(1, "a", "Bash", command="gh pr create -t x -b y"),
+            hook(additionalContext=pre_pr.NOT_CHECKED),
+            tool(3, "b", "Bash", command="./send.sh"),
+        ]
+        record = self.measured("negative-english", lines, 0, 2, 4)
+        assert (record["first_unreadable"], record["unchecked_sends"]) == (False, 3)
 
 
 def test_foreign_plugins() -> None:
