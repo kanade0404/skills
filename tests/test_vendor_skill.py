@@ -83,6 +83,7 @@ class TestLoadSpecs:
         specs = vendor_skill.load_specs()
         assert specs["plugins/ja-writing/skills/yomiyasu"].exclude == ("assets",)
         assert specs["plugins/productivity/skills/handoff"].repository == "https://github.com/mattpocock/skills"
+        assert specs["plugins/pstack"].kind == "plugin"
 
     def test_kind(self, tmp_path: Path) -> None:
         path = tmp_path / "vendored.json"

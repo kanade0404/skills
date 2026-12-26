@@ -84,9 +84,24 @@ Claude Code と Codex では、次のフックが動く。括弧の中は Claude
 
 Claude Code では、フックが `subagent-judgment` の条件を文脈に入れる。セッションの開始時（startup・resume・clear・compact のどれでも）に SessionStart のフックが短い注意を入れ、これが最初の Agent 呼び出しをカバーする。PreToolUse のフックの文脈は呼び出しの結果と一緒に届くので、2 回目以降の Agent 呼び出しを受け持つ。どちらも呼び出しは止めない。切り替えは `SUBAGENT_JUDGMENT_REMINDER`（プラグイン設定の `subagent_reminder`）で、`0`・`false`・`no`・`off` のどれかにすると入れない。フックは ja-writing と同じく `python3` コマンドで動くので、Python 3.9 以上を `python3` の名前で呼べるようにしておく。
 
+## pstack
+
+設計、実装、検証を厳密に進めるための、Lauren Tan のスキルとサブエージェント（[cursor/plugins の pstack](https://github.com/cursor/plugins/tree/main/pstack)の写し、MIT）。普段は `/pstack:poteto-mode <作業>` から始める。どのスキルを使うか迷ったら `/pstack:poteto-help` で聞く。
+
+上流が Claude Code 用に生成したものを写しているので、Claude Code 専用とする。Codex にも一覧には出るが、動作は確かめていない。Cursor の一覧には載せていないので、Cursor では上流の pstack を使う。
+
+```
+/plugin marketplace add kanade0404/skills
+/plugin install pstack@kanade0404-skills
+```
+
+クラウドのセッションは、リポジトリの `.claude/settings.json` に書いた marketplace（`extraKnownMarketplaces`）を[追加しない](https://code.claude.com/docs/en/cloud-environments.md)。クラウドで使うには、claude.ai の Customize → Plugins で `kanade0404/skills` を追加して pstack を入れる。
+
+ロールごとのモデルは `.claude/rules/pstack-models.md` で決める。このリポジトリで作業するときの設定なので、ほかのリポジトリで使うときは、そのリポジトリに同じファイルを置く。全体の設定は `/pstack:setup-pstack` で `~/.claude/rules/pstack-models.md` に書ける。
+
 ## 上流から写したスキル
 
-yomiyasu と handoff は依存として取り込まず、見直したコミットを写している。上流の変更は自動では入らない。写す元は `tools/vendored.json` にまとめている。
+yomiyasu と handoff、プラグインの pstack は依存として取り込まず、見直したコミットを写している。上流の変更は自動では入らない。写す元は `tools/vendored.json` にまとめている。
 
 写したファイルの先頭には、参照元のコミットを書いている。プラグインを丸ごと写すとき（`"kind": "plugin"`）は、ファイルを変えずに実行権限ごと写し、参照元は写した先の `VENDORED.md` にまとめる。先頭にコメントを足すと、`agents/*.md` の frontmatter や JSON が壊れるからだ。写さないものは `exclude` に、写す元からの相対パスで書く。ライセンスの本文も `LICENSE` として一緒に写す。更新するときは、新しいコミットを見直してから写し直す。
 

@@ -27,6 +27,7 @@ extend-exclude = [
   # BEGIN tools/vendored.json (tools/vendored_paths.py sync が書く)
   "plugins/ja-writing/skills/yomiyasu",
   "plugins/productivity/skills/handoff",
+  "plugins/pstack",
   # END tools/vendored.json
 ]
 

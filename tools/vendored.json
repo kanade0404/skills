@@ -10,5 +10,12 @@
     "repository": "https://github.com/mattpocock/skills",
     "path": "skills/productivity/handoff",
     "exclude": []
+  },
+  {
+    "destination": "plugins/pstack",
+    "repository": "https://github.com/cursor/plugins",
+    "path": "harness/pstack/claude-code",
+    "kind": "plugin",
+    "exclude": ["skills/statechart/scripts/test"]
   }
 ]

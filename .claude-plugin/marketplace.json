@@ -14,6 +14,11 @@
       "name": "productivity",
       "source": "./plugins/productivity",
       "description": "会話の引き継ぎ、サブエージェントの使いどころ、CodeRabbit のレビュー対応など、作業を進めるためのスキル"
+    },
+    {
+      "name": "pstack",
+      "source": "./plugins/pstack",
+      "description": "設計、実装、検証を厳密に進めるためのスキルとサブエージェント（cursor/plugins の写し。Claude Code 専用）"
     }
   ]
 }
