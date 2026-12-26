@@ -4,7 +4,9 @@ import hashlib
 import json
 import os
 import re
+import signal
 import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -19,6 +21,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
     from typing import Literal
 
+# hooks.json の timeout(120 秒)で止められると何も伝えられないので、それより早く検査を打ち切る。
+TIME_LIMIT_S = 100.0
 SKILL = SKILL_ROOT.parent / "pr-text" / "SKILL.md"
 
 _NOT_CHECKED = (
@@ -44,7 +48,7 @@ def is_exempt(side: str, text: str, message: Message) -> bool:
     lines = text.split("\n")
     if (message.rule_id, message.message) == _SPACE_AFTER_LINK:
         return _follows_bare_url(lines[message.line - 1], message.column)
-    return in_bot_section(text, message.line)
+    return in_bot_section(side, text, message)
 
 
 def digest(submissions: Sequence[Submission]) -> str:
@@ -93,12 +97,14 @@ def _format(name: str, message: Message) -> str:
     return f"{name}:{message.line}:{message.column} [{message.rule_id}] {message.message}"
 
 
-def find_messages(submissions: Sequence[Submission], project_dir: Path, env: Mapping[str, str]) -> list[str]:
+def find_messages(
+    submissions: Sequence[Submission], project_dir: Path, env: Mapping[str, str], deadline: float
+) -> list[str]:
     named = _named_texts(submissions)
     if not named:
         return []
     documents = [Document(f"{name}.md", text) for name, _side, text in named]
-    report = lint_documents(documents, config=choose_file_config(project_dir, env), env=env)
+    report = lint_documents(documents, config=choose_file_config(project_dir, env), env=env, deadline=deadline)
     return [
         _format(name, message)
         for (name, side, text), result in zip(named, report.results)
@@ -107,9 +113,9 @@ def find_messages(submissions: Sequence[Submission], project_dir: Path, env: Map
     ]
 
 
-def find_word_messages(submissions: Sequence[Submission], env: Mapping[str, str]) -> list[str]:
+def find_word_messages(submissions: Sequence[Submission], env: Mapping[str, str], deadline: float) -> list[str]:
     named = _named_texts(submissions)
-    found = find_words([(side, text) for _name, side, text in named], env)
+    found = find_words([(side, text) for _name, side, text in named], env, deadline)
     return [_format(name, message) for (name, _side, _text), messages in zip(named, found) for message in messages]
 
 
@@ -129,10 +135,11 @@ def _attempt(check: Callable[[], list[str]]) -> tuple[tuple[str, ...], tuple[str
 
 def inspect(submissions: Sequence[Submission], project_dir: Path, env: Mapping[str, str], *, resent: bool) -> Findings:
     """辞書とほかのルールを別々に動かす。片方が動かなくても、もう片方の指摘は返す."""
-    words, word_errors = _attempt(lambda: find_word_messages(submissions, env))
+    deadline = time.monotonic() + TIME_LIMIT_S
+    words, word_errors = _attempt(lambda: find_word_messages(submissions, env, deadline))
     if resent:
         return Findings(words, (), word_errors)
-    others, other_errors = _attempt(lambda: find_messages(submissions, project_dir, env))
+    others, other_errors = _attempt(lambda: find_messages(submissions, project_dir, env, deadline))
     return Findings(words, others, tuple(dict.fromkeys((*word_errors, *other_errors))))
 
 
@@ -223,4 +230,8 @@ def main() -> Literal[0]:
 
 
 if __name__ == "__main__":
+    # フックごと止められたときも、別のセッションで動く bun を残さない。
+    for received in (signal.SIGHUP, signal.SIGTERM):
+        if signal.getsignal(received) is signal.SIG_DFL:
+            _ = signal.signal(received, signal.default_int_handler)
     sys.exit(main())

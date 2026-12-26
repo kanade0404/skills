@@ -75,6 +75,19 @@ def test_leaves(text: str, real_env: dict[str, str]) -> None:
     assert positions(BODY, text, real_env) == []
 
 
+BOT = "<!-- This is an auto-generated comment: x -->写し<!-- end of auto-generated comment: x -->"
+
+
+def test_bot_section_shares_a_line(real_env: dict[str, str]) -> None:
+    assert positions(BODY, f"🎉写し {BOT}", real_env) == [(1, 3)]
+    assert positions(BODY, f"a {BOT}写し", real_env) == [(1, len(BOT) + 3)]
+
+
+def test_folding_tag_keeps_positions(real_env: dict[str, str]) -> None:
+    text = '<summary title="🎉🎉"></summary>https://example.com/x 写し'
+    assert positions(BODY, text, real_env) == [(1, len(text) + 1)]
+
+
 def test_positions(real_env: dict[str, str]) -> None:
     assert positions(BODY, "a\n\n🎉<code>🎉写し</code>の写し", real_env) == [(3, 21)]
 
@@ -86,3 +99,4 @@ def test_other_line_breaks(real_env: dict[str, str]) -> None:
 def test_title(real_env: dict[str, str]) -> None:
     assert positions(TITLE, "`写し`を直す", real_env) == []
     assert positions(TITLE, "<!-- textlint-disable prh -->写し", real_env) == [(1, 30)]
+    assert positions(TITLE, BOT, real_env)

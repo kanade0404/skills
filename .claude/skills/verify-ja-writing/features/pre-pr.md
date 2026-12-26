@@ -29,4 +29,4 @@ Claude Code が PR を作るか編集しようとすると、PreToolUse フッ�
 
 - `drive` には入れていない。ヘッドレスの claude に本物の `gh` で送らせないためである。利用者の経路は、偽の `gh` を使う `tools/pr_text_eval/pr_text_eval.py` で確かめる。
 - 再送の記録は `ja-writing-pr-text/` に残る。場所は `XDG_CACHE_HOME`、なければ `~/.cache` の下である。`verify.sh` は作業ディレクトリの `cache/` に向ける。
-- textlint を動かせないとき、フックは送信を止めず、検査できなかったことを文脈で伝える。
+- textlint を動かせないときと、検査が 100 秒で終わらないとき、フックは送信を止めず、検査できなかったことを文脈で伝える。

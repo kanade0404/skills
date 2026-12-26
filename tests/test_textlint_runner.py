@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import subprocess  # ruff: ignore[suspicious-subprocess-import] - 中断したときに bun が止まるかを確かめる
 from typing import TYPE_CHECKING
 
 import pytest
@@ -195,6 +196,25 @@ class TestLintDocumentsFailures:
     def test_bun_too_old(self, tmp_path: Path, version: str) -> None:
         with pytest.raises(TextlintError, match=r"1\.3 以上"):
             _ = lint_documents([], config=Config({}, "t"), env=fake_env(tmp_path, FAKE_BUN_VERSION=version))
+
+    def test_interrupted(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """期限のない呼び出し(lint.py など)でも、中断したら bun を止める."""
+        stopped: list[int] = []
+        kill = subprocess.Popen[str].kill
+
+        def communicate(*_arguments: object, **_options: object) -> None:
+            raise KeyboardInterrupt
+
+        def record(process: subprocess.Popen[str]) -> None:
+            stopped.append(process.pid)
+            kill(process)
+
+        monkeypatch.setattr(subprocess.Popen, "communicate", communicate)
+        monkeypatch.setattr(subprocess.Popen, "kill", record)
+        _ = write_executable(tmp_path, "bun", "import time; time.sleep(30)")
+        with pytest.raises(KeyboardInterrupt):
+            _ = lint_documents([Document("a.md", "a")], config=load_config(FILE_CONFIG), env={"PATH": str(tmp_path)})
+        assert len(stopped) == 1
 
     def test_runner_fails(self, tmp_path: Path) -> None:
         with pytest.raises(TextlintError, match="runner failed"):

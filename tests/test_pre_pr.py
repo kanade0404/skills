@@ -1,20 +1,32 @@
 from __future__ import annotations
 
 import json
+import os
 import re
+import time
 from typing import TYPE_CHECKING
 
 import pytest
 
 import pre_pr
 from pr_submission import BODY, TITLE, Submission
-from protocol import as_object, objects, parse_object, string
-from support import CLEAN, set_stdin
+from protocol import as_object, integer, objects, parse_object, string
+from support import CLEAN, set_stdin, write_executable
 from textlint_runner import SKILL_ROOT, Message
 
 if TYPE_CHECKING:
     from pathlib import Path
 
+# step の引数で呼ばれたら、標準出力を引き継いだ子を起動し、子と一緒に止まる bun
+STUCK_BUN = """
+import os, subprocess, sys, time
+if "{step}" in sys.argv:
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    with open("{pids}", "a") as stream:
+        stream.write(f"{{os.getpid()}} {{child.pid}} ")
+    time.sleep(30)
+print("1.3.0")
+"""
 BAD = "設定を変更することができる。"
 LINK_AFTER = "リンクの後にスペースを入れません。"
 
@@ -22,6 +34,17 @@ LINK_AFTER = "リンクの後にスペースを入れません。"
 @pytest.fixture
 def env(tmp_path: Path, real_env: dict[str, str]) -> dict[str, str]:
     return {**real_env, "HOME": str(tmp_path), "XDG_CACHE_HOME": str(tmp_path / "cache")}
+
+
+def is_running(pid: int) -> bool:
+    """終わったプロセスは、init に回収されるまで少しの間残ることがある."""
+    for _attempt in range(50):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        time.sleep(0.1)
+    return True
 
 
 def bash(command: str, session_id: str | None = "s") -> str:
@@ -70,7 +93,16 @@ class TestIsExempt:
             "a\n<!-- This is an auto-generated comment: release notes -->\nb\n"
             "<!-- end of auto-generated comment: release notes -->\nc"
         )
-        assert pre_pr.is_exempt(BODY, text, self.message("r", "m", line)) is exempt
+        message = self.message("r", "m", line)
+        assert pre_pr.is_exempt(BODY, text, message) is exempt
+        assert not pre_pr.is_exempt(TITLE, text, message)
+
+    def test_bot_section_shares_a_line(self) -> None:
+        text = "🎉 <!-- This is an auto-generated comment: x -->b<!-- end of auto-generated comment: x -->c"
+        exempt = [
+            pre_pr.is_exempt(BODY, text, self.message("r", "m", column=column)) for column in range(1, len(text) + 2)
+        ]
+        assert exempt == [False] * 3 + [True] * (len(text) - 3) + [False]
 
 
 class TestRun:
@@ -203,6 +235,27 @@ class TestRun:
         assert "textlint は未実施" in context
         assert "bun が見つかりません" in context
 
+    @pytest.mark.parametrize("step", ["--version", "install", "--no-env-file"])
+    def test_time_limit(self, step: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Bun が応答しなければ、孫のプロセスまで止め、検査できなかったことを伝える."""
+        pids = tmp_path / "pids"
+        _ = write_executable(tmp_path / "bin", "bun", STUCK_BUN.format(step=step, pids=str(pids)))
+        cache = tmp_path / "cache"
+        env = {"PATH": str(tmp_path / "bin"), "HOME": "/", "XDG_CACHE_HOME": str(cache)}
+        if step == "--no-env-file":
+            env["TEXTLINT_SKILL_DEPS_DIR"] = str(SKILL_ROOT)
+        monkeypatch.setattr(pre_pr, "TIME_LIMIT_S", 1.5)
+        started = time.monotonic()
+        decision, context = decide(bash(f"gh pr create -t x -b '{BAD}'"), env)
+        assert time.monotonic() - started < 10
+        assert decision is None
+        assert "textlint は未実施" in context
+        assert context.count("制限時間") == 1
+        started_pids = pids.read_text(encoding="utf-8").split()
+        assert len(started_pids) == 2
+        assert not any(is_running(int(pid)) for pid in started_pids)
+        assert not list(cache.glob("**/*.tmp-*"))
+
     def test_does_not_block_without_session(self, env: dict[str, str]) -> None:
         assert decide(bash(f"gh pr create -t x -b '{BAD}'", None), env)[0] is None
 
@@ -217,6 +270,13 @@ class TestRun:
 
 def test_digest_keeps_sides_apart() -> None:
     assert pre_pr.digest([Submission("a")]) != pre_pr.digest([Submission(None, "a")])
+
+
+def test_time_limit_is_shorter_than_the_hook_timeout() -> None:
+    hooks = parse_object((SKILL_ROOT.parent.parent / "hooks" / "hooks.json").read_text(encoding="utf-8")) or {}
+    (group,) = objects((as_object(hooks["hooks"]) or {})["PreToolUse"])
+    (hook,) = objects(group["hooks"])
+    assert (integer(hook, "timeout") or 0) - 15 >= pre_pr.TIME_LIMIT_S
 
 
 @pytest.mark.parametrize(

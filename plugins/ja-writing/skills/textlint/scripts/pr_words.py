@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING
 
-from pr_submission import TITLE
+from pr_submission import BODY, TITLE
 from textlint_runner import PR_WORDS, Document, Message, lint_words
 
 if TYPE_CHECKING:
@@ -35,16 +35,17 @@ def unify_line_breaks(text: str) -> str:
     return _LINE_BREAK.sub("\n", text)
 
 
-def in_bot_section(text: str, line: int) -> bool:
-    return any(
-        text.count("\n", 0, section.start()) < line <= text.count("\n", 0, section.end()) + 1
-        for section in BOT_SECTION.finditer(text)
-    )
-
-
 def text_before(line: str, column: int) -> str:
     """指摘の位置より前の部分。column は UTF-16 の単位で 1 から数える."""
     return line.encode("utf-16-le", errors="surrogatepass")[: (column - 1) * 2].decode("utf-16-le", errors="ignore")
+
+
+def in_bot_section(side: str, text: str, message: Message) -> bool:
+    """本文のうち CodeRabbit が書いた部分への指摘か。題名では、印もそのまま文字として表示される."""
+    lines = text.split("\n")
+    position = sum(len(line) + 1 for line in lines[: message.line - 1])
+    position += len(text_before(lines[message.line - 1], message.column))
+    return side == BODY and any(section.start() <= position < section.end() for section in BOT_SECTION.finditer(text))
 
 
 def _in_bare_url(line: str, column: int) -> bool:
@@ -59,24 +60,26 @@ def _close_loopholes(side: str, text: str) -> str:
     # HTML で書いたコードと引用は、Markdown で書いたものと同じく検査しない。
     text = _HTML_CODE.sub(lambda code: _NARROW_LETTER.sub("〓", code.group()), text)
     # <details> と <summary> の行は HTML とみなされ、中の文が検査されない。
-    text = _FOLDING_TAG.sub(lambda tag: "〓" * len(tag.group()), text)
+    text = _FOLDING_TAG.sub(lambda tag: _NARROW_LETTER.sub("〓", tag.group()), text)
     # 題名の HTML コメントは、そのまま文字として表示される。
     return text.replace("<!--", "〓!--") if side == TITLE else text
 
 
-def find_words(texts: Sequence[tuple[str, str]], env: Mapping[str, str]) -> list[list[Message]]:
+def find_words(
+    texts: Sequence[tuple[str, str]], env: Mapping[str, str], deadline: float | None = None
+) -> list[list[Message]]:
     """題名か本文かの別と文面の組ごとに、使わない言葉の指摘を返す."""
     if not texts:
         return []
     texts = [(side, unify_line_breaks(text)) for side, text in texts]
     documents = [Document(f"{side}.md", _close_loopholes(side, text)) for side, text in texts]
-    report = lint_words(documents, dictionary=PR_WORDS, env=env)
+    report = lint_words(documents, dictionary=PR_WORDS, env=env, deadline=deadline)
     return [
         [
             message
             for message in result.messages
-            if not in_bot_section(text, message.line)
+            if not in_bot_section(side, text, message)
             and not _in_bare_url(text.split("\n")[message.line - 1], message.column)
         ]
-        for (_side, text), result in zip(texts, report.results)
+        for (side, text), result in zip(texts, report.results)
     ]

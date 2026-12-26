@@ -5,8 +5,11 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess  # ruff: ignore[suspicious-subprocess-import] - bun を固定の引数で起動するために使う
 import tempfile
+import time
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -40,6 +43,7 @@ _BUN_INSTALL = ("install", "--frozen-lockfile", "--production", "--ignore-script
 # bun はカレントディレクトリの bunfig.toml(preload など)と .env を読む。プロジェクトのコードや設定が混ざらないよう、
 # bun は自分で管理するディレクトリで起動し、.env も読ませない。
 _BUN_RUN = ("--no-env-file",)
+_EXPIRED = "制限時間のうちに検査が終わりませんでした"
 
 
 class TextlintError(Exception):
@@ -102,27 +106,49 @@ def _which(command: str, env: Mapping[str, str]) -> str:
     return found
 
 
-def ensure_installed(env: Mapping[str, str]) -> Path:
+def _run(
+    command: list[str], *, cwd: Path, env: Mapping[str, str], request: str = "", deadline: float | None = None
+) -> subprocess.CompletedProcess[str]:
+    """コマンドを動かす。deadline(time.monotonic() の値)を過ぎたら、コマンドが起動した子もまとめて止める."""
+    remaining = None if deadline is None else deadline - time.monotonic()
+    if remaining is not None and remaining <= 0:
+        raise TextlintError(_EXPIRED)
+    with subprocess.Popen(  # ruff: ignore[subprocess-without-shell-equals-true] - bun は which で解決した絶対パス、引数は固定
+        command,
+        cwd=cwd,
+        env=dict(env),
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        start_new_session=deadline is not None,
+    ) as process:
+        try:
+            output, error = process.communicate(request, timeout=remaining)
+        except BaseException as reason:
+            if deadline is not None:
+                with suppress(ProcessLookupError, PermissionError):
+                    os.killpg(process.pid, signal.SIGKILL)
+            process.kill()
+            if isinstance(reason, subprocess.TimeoutExpired):
+                raise TextlintError(_EXPIRED) from reason
+            raise
+    return subprocess.CompletedProcess(command, process.returncode, output, error)
+
+
+def ensure_installed(env: Mapping[str, str], deadline: float | None = None) -> Path:
     directory = deps_dir(env)
     if installed(directory):
         return directory
 
-    bun = _bun(env)
+    bun = _bun(env, deadline)
     directory.parent.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix=f"{directory.name}.tmp-", dir=directory.parent))
     try:
         for name in ("package.json", "bun.lock"):
             _ = shutil.copyfile(SKILL_ROOT / name, work / name)
-        result = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - bun は which で解決した絶対パス、引数は固定
-            [bun, *_BUN_INSTALL],
-            cwd=work,
-            env=dict(env),
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE,
-            text=True,
-            check=False,
-        )
+        result = _run([bun, *_BUN_INSTALL], cwd=work, env=env, deadline=deadline)
         if result.returncode != 0:
             msg = f"textlint の依存を入れられませんでした(bun install)\n{result.stderr}"
             raise TextlintError(msg)
@@ -136,11 +162,9 @@ def ensure_installed(env: Mapping[str, str]) -> Path:
     return directory
 
 
-def _bun(env: Mapping[str, str]) -> str:
+def _bun(env: Mapping[str, str], deadline: float | None) -> str:
     bun = _which("bun", env)
-    result = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - bun は which で解決した絶対パス、引数は固定
-        [bun, "--version"], cwd=SKILL_ROOT, capture_output=True, text=True, check=False, env=dict(env)
-    )
+    result = _run([bun, "--version"], cwd=SKILL_ROOT, env=env, deadline=deadline)
     match = _BUN_VERSION.fullmatch(result.stdout.strip())
     if match is None or (int(match.group(1)), int(match.group(2))) < MINIMUM_BUN:
         msg = f"bun {MINIMUM_BUN[0]}.{MINIMUM_BUN[1]} 以上が必要です(見つかったもの: {result.stdout.strip()})"
@@ -211,34 +235,30 @@ def lint_documents(
     config: Config,
     env: Mapping[str, str],
     fix: bool = False,
+    deadline: float | None = None,
 ) -> Report:
-    return _run_kernel(documents, {"config": config.data, "fix": fix}, config.source, env)
+    return _run_kernel(documents, {"config": config.data, "fix": fix}, config.source, env, deadline)
 
 
-def lint_words(documents: Iterable[Document], *, dictionary: Path, env: Mapping[str, str]) -> Report:
+def lint_words(
+    documents: Iterable[Document], *, dictionary: Path, env: Mapping[str, str], deadline: float | None = None
+) -> Report:
     """辞書のルール(prh)だけで検査する。プロジェクトの設定には左右されない."""
     options: JsonObject = {"config": {}, "dictionary": str(dictionary), "fix": False}
-    return _run_kernel(documents, options, str(dictionary), env)
+    return _run_kernel(documents, options, str(dictionary), env, deadline)
 
 
-def _run_kernel(documents: Iterable[Document], options: JsonObject, source: str, env: Mapping[str, str]) -> Report:
-    bun = _bun(env)
-    directory = ensure_installed(env)
+def _run_kernel(
+    documents: Iterable[Document], options: JsonObject, source: str, env: Mapping[str, str], deadline: float | None
+) -> Report:
+    bun = _bun(env, deadline)
+    directory = ensure_installed(env, deadline)
     request = {
         **options,
         "depsDir": str(directory),
         "items": [{"filePath": doc.file_path, "ext": _ext(doc.file_path), "text": doc.text} for doc in documents],
     }
-    result = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - bun は which で解決した絶対パス、ランナーは同梱のファイル
-        [bun, *_BUN_RUN, str(RUNNER)],
-        cwd=directory,
-        input=json.dumps(request),
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        check=False,
-        env=dict(env),
-    )
+    result = _run([bun, *_BUN_RUN, str(RUNNER)], cwd=directory, env=env, request=json.dumps(request), deadline=deadline)
     response = parse_object(result.stdout) if result.returncode == 0 else None
     if response is None:
         msg = f"kernel ランナーが失敗しました\n{result.stderr or result.stdout}"
