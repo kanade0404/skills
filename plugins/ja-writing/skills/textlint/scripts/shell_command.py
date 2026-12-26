@@ -28,6 +28,7 @@ Word: TypeAlias = "tuple[Part, ...]"
 class Redirect:
     operator: str
     target: Word  # ヒアドキュメントでは本文
+    descriptor: str  # つなぎ替えるファイル記述子の番号
 
 
 @dataclass
@@ -35,6 +36,7 @@ class Command:
     group: tuple[int, ...]  # 入っているサブシェルの番号
     words: list[Word] = field(default_factory=list)
     redirects: list[Redirect] = field(default_factory=list)
+    operator: str = ""  # 直前のコマンドとのつなぎ方。最初のコマンドでは空
 
 
 @dataclass
@@ -62,6 +64,8 @@ _ANSI_VALUES = {"n": "\n", "t": "\t", "r": "\r", "\\": "\\", "'": "'", '"': '"'}
 _BACKTICK = re.compile(r"`((?:[^`\\]|\\.)*)`", re.DOTALL)
 _BACKTICK_ESCAPE = re.compile(r"\\([`$\\])")
 _WORD_END = frozenset(" \t\r\n;&|()")
+PIPES = frozenset({"|", "|&"})
+_CONTINUED = frozenset({"&&", "||", *PIPES})  # あとに改行があっても、次のコマンドにつながる演算子
 
 
 def _merge(parts: list[Part]) -> Word:
@@ -107,7 +111,7 @@ class _Parser:
         while True:
             _ = self._take(_BLANK)
             _ = self._take(_COMMENT)
-            char = self._peek()
+            char = operator = self._peek()
             if not char or (char == ")" and nested and not group):
                 break
             if char == ")":
@@ -116,13 +120,19 @@ class _Parser:
             elif char == "(":
                 self._pos += 1
                 group = (*group, len(commands))
+                operator = commands[-1].operator
             elif char == "\n":
                 self._pos += 1
                 self._read_heredocs(heredocs)
-            elif self._take(_SEPARATOR) is None:
+                pending = commands[-1]
+                if pending.operator in _CONTINUED and not pending.words and not pending.redirects:
+                    continue
+            elif (separator := self._take(_SEPARATOR)) is not None:
+                operator = separator.group()
+            else:
                 self._read_token(commands[-1], heredocs)
                 continue
-            commands.append(Command(group))
+            commands.append(Command(group, operator=operator))
         self._pos += len(char)
         if heredocs or (nested and not char):
             msg = "コマンドが途中で終わっています"
@@ -134,12 +144,14 @@ class _Parser:
         if operator is None:
             command.words.append(self._word())
         else:
-            command.redirects.append(self._redirect(operator.group().lstrip(string.digits), heredocs))
+            command.redirects.append(self._redirect(operator.group(), heredocs))
 
-    def _redirect(self, operator: str, heredocs: list[_Heredoc]) -> Redirect:
+    def _redirect(self, numbered: str, heredocs: list[_Heredoc]) -> Redirect:
+        operator = numbered.lstrip(string.digits)
+        descriptor = numbered[: -len(operator)] or ("0" if operator.startswith("<") else "1")
         _ = self._take(_BLANK)
         start = self._pos
-        redirect = Redirect(operator, self._word())
+        redirect = Redirect(operator, self._word(), descriptor)
         if operator in {"<<", "<<-"}:
             raw = self._text[start : self._pos]
             delimiter = "".join(part for part in redirect.target if isinstance(part, str))

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from typing import TYPE_CHECKING
 
 import pytest
@@ -21,6 +22,7 @@ def cwd(tmp_path: Path) -> Path:
     _ = (tmp_path / "bad.md").write_bytes("本文".encode("cp932"))
     (tmp_path / "sub").mkdir()
     _ = (tmp_path / "sub" / "c.md").write_text("下の本文\n", encoding="utf-8")
+    _ = (tmp_path / "sub" / "b.md").write_text("別の本文\n", encoding="utf-8")
     return tmp_path
 
 
@@ -38,6 +40,8 @@ class TestIgnored:
             "gh pr view 3 --json title,body",
             "gh pr list && gh pr checkout 3",
             "gh pr edit 3 --add-label bug",
+            "gh pr edit $N --add-label bug",
+            'gh pr edit 3 --add-label "$LABEL"',
             "gh pr",
             "gh",
             "gh issue create --title t --body pr",
@@ -94,6 +98,12 @@ class TestPr:
             "cat b.md > /dev/null; mkdir -p x; gh pr view 3; gh pr edit 3 -F b.md",
             "python3 -B /p/textlint/scripts/lint.py b.md && gh pr edit 3 -F b.md",
             "cd sub && cd .. && gh pr edit 3 -F b.md",
+            "gh pr edit 3 -F - < b.md 2< t.md",
+            "gh pr edit 3 -F - 0< b.md 3<<< x",
+            "gh pr edit 3 -F - < b.md 2>&1 3<&-",
+            "cat t.md 2>&1 >&2 2>&-; gh pr edit 3 -F b.md",
+            "false && cd sub && cd ..; gh pr edit 3 -F ~/b.md",
+            "if true; then cd .; fi; gh pr edit 3 -F b.md",
         ],
     )
     def test_body_file(self, command: str, cwd: Path) -> None:
@@ -114,8 +124,24 @@ class TestPr:
     def test_substitution(self, value: str, cwd: Path) -> None:
         assert one(f'gh pr edit 3 --body "{value}"', cwd) == Submission(body="本文です。")
 
-    def test_cd_applies_to_later_commands(self, cwd: Path) -> None:
-        assert one("cd sub && gh pr edit 3 -F c.md", cwd) == Submission(body="下の本文\n")
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "cd sub && gh pr edit 3 -F c.md",
+            "cd sub; gh pr edit 3 -F c.md",
+            "cd sub &&\n  gh pr edit 3 -F c.md",
+            "git push && cd sub &&\n  gh pr edit 3 -F c.md",
+            "git push && cd sub && git status | tail -3 && gh pr edit 3 -F c.md",
+            "cd sub && git push 2>&1 | tail -3; gh pr edit 3 -F c.md",
+            "git push && cd sub && (gh pr edit 3 -F c.md)",
+            "git push && cd sub && URL=$(pwd; gh pr edit 3 -F c.md)",
+            "git push && cd sub && echo $(pwd; pwd) && gh pr edit 3 -F c.md",
+            "if cd sub; then gh pr edit 3 -F c.md; fi",
+            "if true; then cd sub; gh pr edit 3 -F c.md; fi",
+        ],
+    )
+    def test_cd_applies_to_later_commands(self, command: str, cwd: Path) -> None:
+        assert one(command, cwd) == Submission(body="下の本文\n")
 
     @pytest.mark.parametrize(
         "command",
@@ -153,6 +179,27 @@ class TestPr:
             "cd; gh pr edit 3 -F b.md",
             "cd missing; echo x > y; gh pr edit 3 -F b.md",
             "(cd sub); gh pr edit 3 -F b.md",
+            "(cd sub); echo $(gh pr edit 3 -F b.md)",
+            "false && cd sub; gh pr edit 3 -F b.md",
+            "false && cd sub\ngh pr edit 3 -F b.md",
+            "false &&\ncd sub; gh pr edit 3 -F b.md",
+            "false && cd sub || gh pr edit 3 -F b.md",
+            "false && cd sub || (gh pr edit 3 -F b.md)",
+            "false && cd sub; echo $(gh pr edit 3 -F b.md)",
+            "true || cd sub && gh pr edit 3 -F b.md",
+            "cd sub | cat; gh pr edit 3 -F b.md",
+            "true | cd sub; gh pr edit 3 -F b.md",
+            "cd sub && true & gh pr edit 3 -F b.md",
+            "if false; then cd sub; fi; gh pr edit 3 -F b.md",
+            "if false; then cd sub; if true; then true; fi; fi; gh pr edit 3 -F b.md",
+            "if false; then echo x; cd sub; else gh pr edit 3 -F b.md; fi",
+            "cat t.md >& b.md; gh pr edit 3 -F b.md",
+            "cat t.md >&$OUT; gh pr edit 3 -F b.md",
+            "exec 3< t.md; gh pr edit 3 -F - < b.md 0<&3",
+            "gh pr edit 3 -F - < b.md <&$FD",
+            "gh pr edit 3 -F - < b.md <> t.md",
+            "gh pr edit 3 -F - 3< b.md",
+            "gh pr edit 3 -F /dev/stdin < b.md",
         ],
     )
     def test_unreadable(self, command: str, cwd: Path) -> None:
@@ -165,6 +212,16 @@ class TestPr:
     @pytest.mark.parametrize("command", ["gh pr create -f", "gh pr create --fill-first", 'gh pr create "${ARGS[@]}"'])
     def test_hidden(self, command: str, cwd: Path) -> None:
         assert one(command, cwd) == Submission(unreadable=(TITLE, BODY))
+
+    @pytest.mark.parametrize(
+        "command", ['gh pr edit 3 "$ARGS"', 'gh pr edit "${ARGS[@]}"', 'gh pr edit $N "$ARGS" --add-label bug']
+    )
+    def test_hidden_edit(self, command: str, cwd: Path) -> None:
+        assert one(command, cwd) == Submission(unreadable=(TITLE, BODY))
+
+    def test_named_pipe(self, cwd: Path) -> None:
+        os.mkfifo(cwd / "pipe")
+        assert one("gh pr edit 3 -F pipe", cwd) == Submission(unreadable=(BODY,))
 
     def test_fill_with_title(self, cwd: Path) -> None:
         assert one("gh pr create --fill -t t", cwd) == UNREADABLE_BODY

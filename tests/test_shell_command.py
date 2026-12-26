@@ -67,6 +67,10 @@ class TestCommands:
         commands = parse("a && b || c | d |& e & f; g ;; h\ni", "/")
         assert [command.words for command in commands] == [[(name,)] for name in "abcdefghi"]
 
+    def test_operators(self) -> None:
+        commands = parse("a &&\nb || (c; d)\ne |\n\nf & g", "/")
+        assert [command.operator for command in commands] == ["", "&&", "||", ";", "\n", "|", "&"]
+
     def test_groups(self) -> None:
         groups = [command.group for command in parse("a; (b; (c); d); (e); f) g", "/")]
         assert [len(group) for group in groups] == [0, 1, 2, 1, 1, 0, 0]
@@ -74,14 +78,14 @@ class TestCommands:
 
     def test_redirects(self) -> None:
         (command,) = parse("a 2>&1 >b >> c <d &>e 1<>f >|g 12", "/")
-        assert [(item.operator, item.target) for item in command.redirects] == [
-            (">&", ("1",)),
-            (">", ("b",)),
-            (">>", ("c",)),
-            ("<", ("d",)),
-            ("&>", ("e",)),
-            ("<>", ("f",)),
-            (">|", ("g",)),
+        assert [(item.descriptor, item.operator, item.target) for item in command.redirects] == [
+            ("2", ">&", ("1",)),
+            ("1", ">", ("b",)),
+            ("1", ">>", ("c",)),
+            ("0", "<", ("d",)),
+            ("1", "&>", ("e",)),
+            ("1", "<>", ("f",)),
+            ("1", ">|", ("g",)),
         ]
         assert command.words == [("a",), ("12",)]
 

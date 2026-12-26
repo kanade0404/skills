@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from protocol import parse_object, string
-from shell_command import Command, ShellSyntaxError, Substitution, drop_prefix, leading_text, parse
+from shell_command import PIPES, Command, ShellSyntaxError, Substitution, drop_prefix, leading_text, parse
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -30,6 +30,7 @@ _SUBMITS = re.compile(r"\bgh\b.*?(?:\bpr\s+(?:create|new|edit)\b|\bapi\b.*?/pull
 _BEFORE_COMMAND = re.compile(r"\w+\+?=|\d+[smhd]?$", re.ASCII)
 _PULLS = re.compile(r"(?:https://api\.github\.com)?/?repos/(?:[^/]+/[^/]+|\0)/pulls(?P<number>/[^/?]+)?/?(?:\?.*)?")
 _WRITES = frozenset({">", ">>", ">|", "&>", "&>>", "<>"})
+_DUPLICATE = re.compile(r"\d+-?|-", re.ASCII)  # >& の右がこの形なら、ファイルではなく記述子を指す
 _READS = frozenset({"<", "<<", "<<-", "<<<"})
 _PREFIXES = frozenset({
     *("if", "then", "elif", "else", "do", "while", "until", "!", "{", "time"),
@@ -37,6 +38,9 @@ _PREFIXES = frozenset({
 })
 # 本文を書く順番が、コマンドに現れる順番と変わりうる構文。for や case は _HARMLESS にないので、ここに書かなくてよい。
 _LOOPS = frozenset({"while", "until"})
+_BRANCH_ENDS = frozenset({"elif", "else", "fi"})
+_IN_SUBSHELL = PIPES | {"&"}  # 前後のコマンドをサブシェルで動かす演算子
+_ENDS_LIST = frozenset({"", "\n", ";", ";;", ")", "&"})
 # ファイルを書き換えないコマンド。これ以外のコマンドのあとでは、ファイルの中身を信じない。
 _HARMLESS = frozenset({
     *("cat", "echo", "printf", "true", "false", ":", "test", "[", "[[", "ls", "pwd", "head", "tail", "grep", "rg"),
@@ -130,33 +134,47 @@ class _Shell:
         self._home: str = home
         self._cwd: Path | None = cwd
         self._cwd_group: tuple[int, ...] = ()
+        self._cwd_lost_by: frozenset[str] = frozenset()  # 次に来たら、cd の結果を信じられなくなる演算子
+        self._cwd_before_branch: list[Path | None] = []
         self._written: set[Path] = set()
         self._files_trusted: bool = True
 
     def run(self, commands: Sequence[Command]) -> None:
         for command in commands:
+            self._follow(command)
             for word in (*command.words, *(redirect.target for redirect in command.redirects)):
                 for part in word:
                     if isinstance(part, Substitution):
-                        before = self._cwd, self._cwd_group
-                        self._cwd_group = ()
+                        before = self._cwd, self._cwd_group, self._cwd_lost_by
+                        self._cwd_group, self._cwd_lost_by = (), frozenset()
                         self.run(part.commands)
-                        self._cwd, self._cwd_group = before
+                        self._cwd, self._cwd_group, self._cwd_lost_by = before
             self._visit(command)
 
-    def _visit(self, command: Command) -> None:
-        if command.group[: len(self._cwd_group)] != self._cwd_group:
+    def _follow(self, command: Command) -> None:
+        """前の cd が動いたとは限らない位置に来たら、今のディレクトリを分からないことにする."""
+        if command.group[: len(self._cwd_group)] != self._cwd_group or command.operator in self._cwd_lost_by:
             self._cwd = None
             self._cwd_group = ()
+        self._cwd_lost_by = frozenset() if command.operator in _ENDS_LIST else self._cwd_lost_by - PIPES
+
+    def _visit(self, command: Command) -> None:
         # シェルはコマンドを始める前に出力先のファイルを空にするので、先に数える。
         for redirect in command.redirects:
-            if redirect.operator in _WRITES:
-                self._write(self._resolve(redirect.target))
+            target = self._resolve(redirect.target)
+            if redirect.operator in _WRITES or (redirect.operator == ">&" and not _DUPLICATE.fullmatch(target or "")):
+                self._write(target)
         words = list(command.words)
         while words:
             name = self._resolve(words[0])
             if name in _LOOPS:
                 self._files_trusted = False
+            if name == "if":
+                self._cwd_before_branch.append(self._cwd)
+            elif name in _BRANCH_ENDS and [self._cwd] != self._cwd_before_branch[-1:]:
+                self._cwd = None
+            if name == "fi":
+                del self._cwd_before_branch[-1:]
             if name not in _PREFIXES and _BEFORE_COMMAND.match(leading_text(words[0])) is None:
                 self._execute(command, name, words[1:])
                 return
@@ -184,8 +202,10 @@ class _Shell:
     def _cd(self, command: Command, arguments: list[Word]) -> None:
         target = self._resolve(arguments[0]) if len(arguments) == 1 else None
         path = None if target is None else self._path(target)
-        self._cwd = path if path is not None and path.is_dir() else None
+        certain = command.operator not in {"||", *PIPES}
+        self._cwd = path if certain and path is not None and path.is_dir() else None
         self._cwd_group = command.group
+        self._cwd_lost_by = _IN_SUBSHELL | ({"||", *_ENDS_LIST} if command.operator == "&&" else set())
 
     def _path(self, name: str) -> Path | None:
         path = Path(name)
@@ -205,14 +225,16 @@ class _Shell:
         if not self._files_trusted or path is None:
             return None
         try:
-            return None if path.resolve() in self._written else path.read_text(encoding="utf-8")
+            # /dev/stdin や名前付きパイプは、読むと中身が変わるか、書き手を待って止まる。
+            readable = path.is_file() and path.resolve() not in self._written
+            return path.read_text(encoding="utf-8") if readable else None
         except (OSError, ValueError):  # 長すぎる名前、UTF-8 でない中身など
             return None
 
     def _stdin(self, command: Command) -> str | None:
-        redirect = next((item for item in reversed(command.redirects) if item.operator in _READS), None)
+        redirect = next((item for item in reversed(command.redirects) if item.descriptor == "0"), None)
         value = None if redirect is None else self._resolve(redirect.target)
-        if redirect is None or value is None:
+        if redirect is None or value is None or redirect.operator not in _READS:
             return None
         if redirect.operator == "<":
             return self._read(value)
@@ -274,10 +296,13 @@ class _Shell:
         elif body is not None:
             sides[BODY] = self._resolve(body)
         # コミットから作る文面と、変数に入れて渡した引数は、ここからは見えない。
-        hidden = any(self._resolve(word) is None for word in arguments.positional) or any(
-            name == "f" or name.startswith("fill") for name, _value in arguments.flags
-        )
-        self._add(sides, hidden=creates and hidden)
+        others = arguments.positional[2:]
+        hidden = any(self._resolve(word) is None for word in others)
+        if creates:
+            hidden = hidden or any(name == "f" or name.startswith("fill") for name, _value in arguments.flags)
+        elif len(others) == 1 and arguments.flags:
+            hidden = False  # gh pr edit $N --add-label bug のような、PR の番号
+        self._add(sides, hidden=hidden)
 
     def _api(self, command: Command, arguments: _Arguments) -> None:
         endpoint = arguments.positional[0] if arguments.positional else ()
