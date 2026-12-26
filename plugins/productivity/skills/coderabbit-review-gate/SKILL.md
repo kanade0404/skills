@@ -22,11 +22,21 @@ PR を merge できる状態まで進める手順は、pstack の Babysit プレ
 食い違うときは Babysit に従い、conflict の解消、レビュー本文の指摘、スレッドの解決、完了の判定だけはこのスキルに従う。
 Babysit は conflict を報告して止まるが、このスキルは下の「完了の条件」を満たすために解消まで進める。
 
-`<pstack>` は、pstack プラグインのディレクトリを指す。
-Claude Code では、`claude plugin list --json` の出力のうち、`id` が `pstack@` で始まり `enabled` が `true` の項目の `installPath` を使う。
-pstack のスキルの多くは Skill ツールで呼べないので、ファイルを Read して従う。
-Cursor の名前の読み替えは `<pstack>/docs/harness/claude-code.md` にあり、セッションで 1 回読む。
-pstack が見つからなければ、入っていないことを利用者に伝える。
+`<pstack>` は、pstack プラグインのルート（`skills/` と `docs/` があるディレクトリ）を指す。
+次の順に探し、`docs/harness/claude-code.md` と `skills/poteto-mode/playbooks/babysit.md` の両方がある最初のものを使う。
+手元に残った古い pstack を読まないように、有効なプラグインを先に見る。
+スキルを個別にコピーした場所にはこの 2 つがそろわないので、次の候補に進む。
+
+1. Claude Code では、`claude plugin list --json` で `id` が `pstack@` で始まり、`enabled` が `true` の項目の `installPath`
+2. Codex では、`${CODEX_HOME:-$HOME/.codex}/plugins/cache/<marketplaceName>/pstack/<version>`。値は `codex plugin list --json` で `name` が `pstack`、`enabled` が `true` の項目から取る
+3. Antigravity では、`agy plugin list --json` で `name` が `pstack`、`enabled` が `true` の項目の `path`
+4. どのツールでも、セッションのスキル一覧に pstack の `SKILL.md` のパスがあれば、そのパスから `skills/<スキル名>/SKILL.md` を除いたディレクトリ
+
+どれでも見つからなければ、pstack が入っていないことを利用者に伝える。
+pstack の手順は、スキルとして呼び出さず、ファイルを Read して従う。
+Cursor の名前を Claude Code の名前に読み替える表が `<pstack>/docs/harness/claude-code.md` にあり、セッションで 1 回読む。
+Codex と Antigravity では、手順にあるサブエージェント、質問、モデル名を、自分のツールの対応する機能に読み替える。
+対応する機能がなければその手順を飛ばし、飛ばしたことを利用者に伝える。
 
 ## 使う場面
 
