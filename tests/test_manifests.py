@@ -8,8 +8,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 ROOT = Path(__file__).resolve().parent.parent
 PLUGIN_DIRS = sorted(path.parent.parent for path in ROOT.glob("plugins/*/.claude-plugin/plugin.json"))
-# 上流が Claude Code 用に生成したプラグイン。Cursor には上流が別の版を配っているので、ここからは配らない。
-CLAUDE_ONLY = frozenset({"pstack"})
+# 上流を参照する外部プラグイン。Cursor には上流が別の版を配っているので、Cursor の marketplace には載せない。
+NOT_IN_CURSOR = frozenset({"pstack"})
 
 
 class Strict(BaseModel):
@@ -39,6 +39,10 @@ class ClaudePlugin(PluginInfo):
 
 class CursorPlugin(PluginInfo):
     skills: str
+
+
+class AntigravityPlugin(PluginInfo):
+    schema_url: Literal["https://antigravity.google/schemas/v1/plugin.json"] = Field(alias="$schema")
 
 
 class GitSubdir(Strict):
@@ -98,17 +102,25 @@ def test_cursor_manifest_matches_claude(directory: Path) -> None:
     assert cursor.skills == "./skills/"
 
 
+@pytest.mark.parametrize("directory", PLUGIN_DIRS, ids=[path.name for path in PLUGIN_DIRS])
+def test_antigravity_manifest_matches_claude(directory: Path) -> None:
+    claude = read(directory / ".claude-plugin" / "plugin.json", ClaudePlugin)
+    antigravity = read(directory / ".antigravity-plugin" / "plugin.json", AntigravityPlugin)
+    shared = set(PluginInfo.model_fields)
+    assert antigravity.model_dump(include=shared) == claude.model_dump(include=shared)
+
+
 def test_claude_marketplace_lists_every_local_plugin() -> None:
     marketplace = read(ROOT / ".claude-plugin" / "marketplace.json", ClaudeMarketplace)
     local = {entry.name: entry.source for entry in marketplace.plugins if isinstance(entry, MarketplaceEntry)}
     assert local == {path.name: f"./plugins/{path.name}" for path in PLUGIN_DIRS}
 
 
-def test_external_plugins_are_claude_only() -> None:
+def test_external_plugins_are_not_in_cursor_marketplace() -> None:
     claude = read(ROOT / ".claude-plugin" / "marketplace.json", ClaudeMarketplace)
     cursor = read(ROOT / ".cursor-plugin" / "marketplace.json", CursorMarketplace)
-    assert {entry.name for entry in claude.plugins if isinstance(entry, ExternalEntry)} == CLAUDE_ONLY
-    assert CLAUDE_ONLY.isdisjoint(entry.name for entry in cursor.plugins)
+    assert {entry.name for entry in claude.plugins if isinstance(entry, ExternalEntry)} == NOT_IN_CURSOR
+    assert NOT_IN_CURSOR.isdisjoint(entry.name for entry in cursor.plugins)
 
 
 @pytest.mark.parametrize("sha", ["master", "3f7f415", "3F7F415A493A0D5D42C8A178469F0146E8E7F6A1", None])

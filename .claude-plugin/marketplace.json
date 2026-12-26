@@ -23,7 +23,7 @@
         "path": "harness/pstack/claude-code",
         "sha": "3f7f415a493a0d5d42c8a178469f0146e8e7f6a1"
       },
-      "description": "設計、実装、検証を厳密に進めるためのスキルとサブエージェント（cursor/plugins の pstack を参照。Claude Code 専用）"
+      "description": "設計、実装、検証を厳密に進めるためのスキルとサブエージェント（cursor/plugins の pstack を参照）"
     }
   ]
 }

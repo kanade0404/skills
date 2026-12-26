@@ -1,14 +1,79 @@
 # skills
 
-エージェント向けのプラグインとスキルを置くリポジトリ。Claude Code と Codex にはプラグインとして、その他のエージェントにはスキルとして入れる。
+エージェント向けのプラグインとスキルを置くリポジトリ。Claude Code、Codex、Antigravity、Cursor にはプラグインとして、その他のエージェントにはスキルとして入れる。
+
+## 入れ方
+
+`productivity` のスキルは[pstack](#pstack)のファイルを読むので、pstack も入れる。`productivity` と一緒に pstack が自動で入るのは Claude Code だけで、ほかのツールでは別に入れる。
+
+### Claude Code
+
+```
+/plugin marketplace add kanade0404/skills
+/plugin install ja-writing@kanade0404-skills
+/plugin install productivity@kanade0404-skills
+```
+
+pstack だけを入れるときは `/plugin install pstack@kanade0404-skills` とする。
+
+### Codex
+
+```
+codex plugin marketplace add kanade0404/skills
+codex plugin add ja-writing@kanade0404-skills
+codex plugin add productivity@kanade0404-skills
+codex plugin add pstack@kanade0404-skills
+```
+
+- `ja-writing` のフックは、`/hooks` で確認して信頼するまで動かない
+- pstack の 2 つのサブエージェントは使えない
+- pstack のスキルの多くは、利用者が呼んだときだけ動くように `disable-model-invocation` を指定している。Codex はこの指定を解釈しないので、指示がなくても呼ばれることがある
+
+### Antigravity
+
+```
+agy plugin install https://github.com/kanade0404/skills/tree/master/plugins/ja-writing
+agy plugin install https://github.com/kanade0404/skills/tree/master/plugins/productivity
+git clone https://github.com/cursor/plugins.git cursor-plugins
+git -C cursor-plugins checkout <sha>
+agy plugin install ./cursor-plugins/harness/pstack/claude-code
+```
+
+`<sha>` には、`.claude-plugin/marketplace.json` に書いた pstack の `sha` を入れる。`ja-writing` のフックは入出力の形式が Antigravity と違うので働かず、使えるのはスキルだけになる。
+
+### 確かめた範囲
+
+| ツール | 確かめたこと | 確かめていないこと |
+| --- | --- | --- |
+| Claude Code 2.1.358 | `productivity` を入れると pstack も入り、60 スキルと 2 つのサブエージェントが認識される | claude.ai の画面からの追加 |
+| Codex 0.180.0 | 3 つのプラグインが入り、pstack の 60 スキルが認識される | スキルを実行したときの動作 |
+| Antigravity | 公式の文書と CLI の変更履歴に、上の手順に当たる機能の記載がある | 導入を含む実際の動作すべて |
+
+### Cursor
+
+Cursor には、プラグインとしてスキルを入れる。Customize の From GitHub Repository で `kanade0404/skills` を取り込み、プラグインを選んで入れる。Cursor 向けのマニフェストは `.cursor-plugin/` にあり、フックは含めていない。textlint のスキルを使うなら、作業するリポジトリの環境に Python 3.9 以上と bun 1.3 以上を用意する。
+
+プラグインで入れたスキルがクラウドエージェントに届くかは、まだ確かめていない。届かなければ、スキルを同期される `~/.cursor/skills/` にコピーで入れ、Settings → Agents → Context and Tools の Sync Skills for Cloud Agents を有効にする。
+
+```
+npx skills add kanade0404/skills -g -a cursor --copy
+```
+
+### その他のエージェント
+
+Gemini CLI などには、スキルだけを次のコマンドで入れる。
+
+```
+npx skills add kanade0404/skills
+```
 
 ## pstack を前提にする
 
 `ja-writing` と `productivity` は、pstack が一緒に入っていることを前提にする。pstack にある手順は持たず、pstack に足りない部分だけを置く。
 
-`productivity` は、`plugin.json` の `dependencies` に pstack を書いている。Claude Code でこの marketplace から `productivity` を入れると、pstack も一緒に入る。pstack がない環境では、`productivity` も読み込まれない。`ja-writing` には依存を書いていないので、pstack も使うときは別に入れる。入れ方とクラウドでの手順は[pstack](#pstack)の節にある。
+`productivity` は、Claude Code 用の `plugin.json` の `dependencies` に pstack を書いている。Claude Code では、pstack がないと `productivity` も読み込まれない。Codex と Antigravity には依存を解決する仕組みがないので、pstack がなくても `productivity` は入り、pstack を読む手順だけが実行できない。`ja-writing` には依存を書いていない。
 
-pstack のスキルの多くは `disable-model-invocation` を指定していて、Skill ツールでは呼べない。ここのスキルから使うときは、pstack の `SKILL.md` やプレイブックを Read するように書く。pstack の場所は、入れ方で変わる。スキルには ID やバージョンを書かず、`claude plugin list --json` の `installPath` から求めるように書く。
+ここのスキルから pstack を使うときは、Skill ツールなどで呼び出さず、`SKILL.md` やプレイブックを Read するように書く。`disable-model-invocation` を指定したスキルは、Claude Code の Skill ツールでは呼べないからだ。pstack の場所はツールと入れ方で変わるので、スキルにはパスやバージョンを書かず、ツールごとの探し方を書く。
 
 ## ja-writing
 
@@ -22,38 +87,6 @@ textlint には次のルールを同梱している。フィルタは comments �
 - `textlint-rule-preset-ja-technical-writing`
 - `textlint-rule-preset-ja-spacing`
 - `@textlint-ja/textlint-rule-preset-ai-writing`
-
-### 入れ方
-
-Claude Code:
-
-```
-/plugin marketplace add kanade0404/skills
-/plugin install ja-writing@kanade0404-skills
-```
-
-Codex:
-
-```
-codex plugin marketplace add kanade0404/skills
-codex plugin add ja-writing@kanade0404-skills
-```
-
-Codex は信頼していないフックを実行しない。入れたあとに `/hooks` でフックを確認して信頼する。
-
-Cursor には、プラグインとしてスキルを入れる。Customize の From GitHub Repository で `kanade0404/skills` を取り込み、プラグインを選んで入れる。Cursor 向けのマニフェストは `.cursor-plugin/` にあり、フックは含めていない。textlint のスキルを使うなら、作業するリポジトリの環境に Python 3.9 以上と bun 1.3 以上を用意する。
-
-プラグインで入れたスキルがクラウドエージェントに届くかは、まだ確かめていない。届かなければ、スキルを同期される `~/.cursor/skills/` にコピーで入れ、Settings → Agents → Context and Tools の Sync Skills for Cloud Agents を有効にする。
-
-```
-npx skills add kanade0404/skills -g -a cursor --copy
-```
-
-Gemini CLI などのその他のエージェントには、スキルだけを次のコマンドで入れる。
-
-```
-npx skills add kanade0404/skills
-```
 
 ### フック
 
@@ -87,26 +120,15 @@ Claude Code と Codex では、次のフックが動く。括弧の中は Claude
 - `coderabbit-review-gate`: PR に push したあと、READY になるまで CodeRabbit の指摘に対応する。CI とスレッドの一般的な扱いは pstack の Babysit に従い、CodeRabbit 固有の部分を足す。Babysit が報告して止まる conflict は、base ブランチを merge で取り込んで解消する。判定は `scripts/coderabbit_gate.py` が受け持つ。CodeRabbit のレビューが head に届いたか、未解決のスレッドとレビュー本文にだけある指摘が残っていないか、CI が通ったかを見る。判定スクリプトは `gh` と Python 3.9 以上で動く
 - `review-learning`: レビューの指摘を `harness/review-learnings.jsonl` に追記して、種類ごとに数える。2 回起きた種類と CodeRabbit が見逃した種類は、ast-grep の規則や CodeRabbit の `path_instructions` に昇格させる。どの仕組みで強制するかは pstack の `correct` に従う。集計は `scripts/review_learning.py` が受け持つ。規則と強制する仕組みの対応表は `harness/review-rules.md` にある
 
-入れ方は ja-writing と同じで、プラグイン名を `productivity` にする。Claude Code では、依存先の pstack も一緒に入る。
-
 ## pstack
 
 設計、実装、検証を厳密に進めるための、Lauren Tan のスキルとサブエージェント。普段は `/pstack:poteto-mode <作業>` から始める。どのスキルを使うか迷ったら `/pstack:poteto-help` で聞く。
 
-このリポジトリに pstack のファイルは置いていない。`.claude-plugin/marketplace.json` に[cursor/plugins](https://github.com/cursor/plugins/tree/main/harness/pstack/claude-code)（MIT）への参照だけを書き、Claude Code が入れるときに上流から取得する。取得するコミットは `sha` で固定しているので、上流の変更は自動では入らない。バージョンを上げるときは、新しいコミットの内容を見直してから `sha` を書き換える。
+このリポジトリに pstack のファイルは置いていない。`.claude-plugin/marketplace.json` に[cursor/plugins](https://github.com/cursor/plugins/tree/main/harness/pstack/claude-code)（MIT）への参照だけを書き、Claude Code と Codex は入れるときに上流から取得する。取得するコミットは `sha` で固定しているので、上流の変更は自動では入らない。Antigravity はこの marketplace を読まないので、同じコミットを手で取得する。バージョンを上げるときは、新しいコミットの内容を見直してから `sha` を書き換える。
 
-参照しているのは上流が Claude Code 用に生成したものなので、Claude Code 専用とする。Codex でも一覧には出るが、動作は確かめていない。Codex で `productivity` を入れても、pstack は一緒に入らない。Cursor の一覧には載せていないので、Cursor では上流の pstack を使う。
+参照先は、上流が Claude Code 用に生成したツリー。上流に Codex 用と Antigravity 用はないので、どちらにもこれを入れる。Cursor の一覧には載せていないので、Cursor では上流の pstack を使う。
 
-`productivity` を入れると、pstack も入る。
-
-```
-/plugin marketplace add kanade0404/skills
-/plugin install productivity@kanade0404-skills
-```
-
-pstack だけを入れるときは `/plugin install pstack@kanade0404-skills` とする。
-
-cursor/plugins の marketplace などから pstack をすでに入れているなら、そちらを無効にして `pstack@kanade0404-skills` を残す。`productivity` はこの ID の pstack に依存するので、これを無効にすると `productivity` も読み込まれない。両方を有効にすると、`productivity` のスキルがどちらの版を読むか決まらない。
+Claude Code で、cursor/plugins の marketplace などから pstack をすでに入れているなら、そちらを無効にして `pstack@kanade0404-skills` を残す。`productivity` はこの ID の pstack に依存するので、これを無効にすると `productivity` も読み込まれない。両方を有効にすると、`productivity` のスキルがどちらの版を読むか決まらない。
 
 ### クラウドで使う
 
@@ -119,7 +141,7 @@ cursor/plugins の marketplace などから pstack をすでに入れている�
 
 ### モデルの割り当て
 
-ロールごとのモデルは `.claude/rules/pstack-models.md` で決める。このリポジトリで作業するときの設定なので、ほかのリポジトリで使うときは、そのリポジトリに同じファイルを置く。全体の設定は `/pstack:setup-pstack` で `~/.claude/rules/pstack-models.md` に書ける。
+ロールごとのモデルは `.claude/rules/pstack-models.md` で決める。このリポジトリで作業するときの設定なので、ほかのリポジトリで使うときは、そのリポジトリに同じファイルを置く。全体の設定は `/pstack:setup-pstack` で `~/.claude/rules/pstack-models.md` に書ける。このファイルを自動で読むのは Claude Code だけで、Codex と Antigravity は読まない。
 
 ## 上流から写したスキル
 
