@@ -45,6 +45,7 @@
 
 - [セッション開始の規約](./session-start.md)は、SessionStart フックが文章の規約を文脈に入れる動きを扱う。
 - [編集後の検査](./post-edit.md)は、PostToolUse フックが書き換えた Markdown を検査し、直させる動きを扱う。
+- [PR を送る前の検査](./pre-pr.md)は、PreToolUse フックが PR の題名と本文を送る前に検査し、指摘があれば止める動きを扱う。
 - [答えの検査](./stop.md)は、Stop フックがターンの最後の答えを検査する動きを扱う。
 - [textlint スキル](./textlint-skill.md)は、利用者が `/ja-writing:textlint` でファイルを検査し、直させる動きを扱う。
 - [yomiyasu スキル](./yomiyasu-skill.md)は、利用者が `/ja-writing:yomiyasu` で文章を推敲させ、検査スクリプトで照合する動きを扱う。

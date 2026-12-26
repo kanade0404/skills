@@ -14,6 +14,8 @@ python3 <このスキルのディレクトリ>/scripts/lint.py --fix <ファイ�
 python3 <このスキルのディレクトリ>/scripts/lint.py --fix --dry-run <ファイルかglob>...
 ```
 
+`--pr` を付けると、PR の題名と本文だけで使わない言葉（`config/pr-words.yml`）も検査し、裸の URL の前後の空白や `関連: #57` のような行の句点は指摘しない。文体は、本文と箇条書きのそれぞれの中での混在だけを指摘し、どちらかの文体に決めつけない。`--fix` とは一緒に使えない。
+
 `--fix` は自動で直せる指摘を直してファイルに書き戻す。`--fix --dry-run` は書き戻さずに差分を表示する。error の指摘が残れば終了コード 1 を返す。標準エラーの最後の行に、使った設定ファイルが出る。
 
 ## 設定ファイルの選び方
@@ -44,6 +46,7 @@ Claude Code と Codex にプラグインとして入れたときは、次のフ�
 | ------------ | ------------------------------------------------------------------------ | ------------------------------------------------------------- |
 | SessionStart | 依存を入れ、`config/guidelines.md` の規約を文脈に渡す                    | `TEXTLINT_SESSION_CONTEXT`（`session_context`）               |
 | PostToolUse  | 書き換えた Markdown とテキストを検査する。かなを含まないファイルは対象外 | `TEXTLINT_HOOK_MODE`（`hook_mode`）: `block`・`warn`・`off`   |
+| PreToolUse   | PR の題名と本文を送る前に検査し、指摘があれば止める（`pr-text` スキル）  | `TEXTLINT_PR_MODE`（`pr_mode`）: `block`・`warn`・`off`       |
 | Stop         | ターンの最後の答えを、チャット用の設定 `config/chat.json` で検査する     | `TEXTLINT_STOP_MODE`（`stop_mode`）: `notify`・`block`・`off` |
 
 括弧の中は Claude Code のプラグイン設定の名前。対象の拡張子は `.md`・`.markdown`・`.mdown`・`.mkdn`・`.txt`・`.text`。
