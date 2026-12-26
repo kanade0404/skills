@@ -7,8 +7,11 @@ from __future__ import annotations
 
 import itertools
 import re
+import shlex
+from pathlib import Path
 from typing import TYPE_CHECKING
 
+from pr_submission import from_command
 from shell_command import Command, ShellSyntaxError, Substitution, parse
 
 if TYPE_CHECKING:
@@ -20,11 +23,6 @@ _SCRIPTS = {"lint.py": "textlint", "yomiyasu_check.py": "yomiyasu", "yomiyasu_li
 _MENTION = re.compile(rf"(?<![\w-])(?:{'|'.join(map(re.escape, _SCRIPTS))})\b")
 SKILL_FILE = re.compile(r"(?:^|/)pr-text/SKILL\.md$")
 _VIEWERS = frozenset({"cat", "head", "tail", "less", "more", "nl", "bat"})
-# PR の題名か本文を送る gh の引数。gh api は、フィールドか書き込みのメソッドを指定した場合だけを送信とみなす。
-_SENDS = re.compile(
-    r"(?:-\S+ \S+ )*pr (?:create|new|edit)\b|api (?=.*/pulls\b)(?=.*(?:PATCH|POST| -[fF]| --(?:raw-)?field| --input))",
-    re.DOTALL,
-)
 _UNKNOWN = "\0"  # 値の決まらない部分
 # 構文解析は変数の名前を捨てるので、先に私用領域の文字で囲んだ名前に置き換えておく。
 _VARIABLE = re.compile(r"(?<!\\)\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)\})", re.ASCII)
@@ -129,7 +127,7 @@ class _Reader:
             if any(SKILL_FILE.search(word) for word in arguments):
                 self._add("pr_text")
         elif name == "gh":
-            self._sent = self._sent or _SENDS.match(" ".join(arguments)) is not None
+            self._sent = self._sent or _sends_text(arguments)
         elif name == "eval":
             self.read(" ".join(arguments))
         elif name in {"source", "."}:
@@ -167,6 +165,13 @@ class _Reader:
             self.read(stdin[-1])
         else:
             self.unclear = True  # ファイルかパイプから読むコード
+
+
+def _sends_text(arguments: list[str]) -> bool:
+    """Gh の引数が、PR の題名か本文を送るか。送るかを読み取れない引数も、送るとみなす."""
+    # 値の決まらない部分は、フックの読み取りでも値が決まらないように、変数に戻す。
+    quoted = " ".join(shlex.quote(word).replace(_UNKNOWN, "'\"$_\"'") for word in arguments)
+    return bool(from_command(f"gh {quoted}", Path("/"), "/"))
 
 
 def _is_program(word: str) -> bool:

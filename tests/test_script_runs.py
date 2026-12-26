@@ -108,3 +108,33 @@ def test_a_run_wins_over_an_unclear_mention() -> None:
 def test_unclear_before_send_is_kept() -> None:
     command = f"echo 'python3 {LINT} a.md' | bash; gh pr edit 3 -F a.md; python3 {LINT} a.md"
     assert find_checkers(command) == (NONE, TEXTLINT, TEXTLINT)
+
+
+@pytest.mark.parametrize(
+    "first",
+    [
+        "gh pr edit 3 -t 題名",
+        "gh -R o/r pr edit 3 --add-label bug --body=本文",
+        "gh pr edit 3 $ARGS",
+        "gh pr create --fill",
+        "gh api -X PATCH repos/$REPO/pulls/3 -F body=@a.md",
+        "gh api repos/o/r/pulls --input a.json",
+    ],
+)
+def test_check_after_sending_text_is_late(first: str) -> None:
+    assert find_checkers(f"{first}; python3 {LINT} a.md") == (NONE, TEXTLINT, NONE)
+
+
+@pytest.mark.parametrize(
+    "first",
+    [
+        "gh pr edit 3 --add-label bug",
+        'gh pr edit "$N" --add-label "$L" --base master',
+        "gh pr view 3 --json body",
+        "gh api -X PATCH repos/o/r/pulls/3 -f state=closed",
+        "gh api repos/o/r/pulls/3/comments -f body=返信",
+    ],
+)
+def test_gh_without_pr_text_is_not_a_send(first: str) -> None:
+    command = f"{first}; python3 {LINT} a.md; gh pr edit 3 -F a.md"
+    assert find_checkers(command) == (TEXTLINT, NONE, NONE)
