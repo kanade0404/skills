@@ -32,7 +32,15 @@ def record(key: str, kind: str, condition: str, **fields: JsonValue) -> JsonObje
 
 RECORDS = [
     record("a", "edit", "hook", status="error", sent=False, before_send={}, findings=None, missing=None),
-    record("a", "edit", "hook", findings={"raw": 3, "adjusted": 1, "words": 1}, hook_denials=2, duration_s=20),
+    record(
+        "a",
+        "edit",
+        "hook",
+        findings={"raw": 3, "adjusted": 1, "words": 1},
+        hook_denials=2,
+        resent_with_findings=True,
+        duration_s=20,
+    ),
     record(
         "b",
         "edit",
@@ -89,7 +97,7 @@ class TestRender:
         assert rows(self.TEXT, title, "作成") == ["| 作成 | - | 0 | - |"]
 
     def test_cost(self) -> None:
-        expected = "| 編集 | スキルとフック | 2 | 1/4 (25%) | 0 | 12 | 100 | 10 | 0.625 | 2.50 |"
+        expected = "| 編集 | スキルとフック | 2 | 1/4 (25%) | 1 | 0 | 12 | 100 | 10 | 0.625 | 2.50 |"
         assert rows(self.TEXT, "フックと費用", "編集")[2] == expected
 
     def test_empty_groups(self) -> None:

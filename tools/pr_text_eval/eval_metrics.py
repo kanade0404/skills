@@ -12,7 +12,7 @@ from post_edit import KANA, REPORTED_SEVERITIES
 from pr_submission import BODY, TITLE, from_command
 from pr_words import BOT_SECTION, find_words, unify_line_breaks
 from pre_pr import FOUND, NOT_CHECKED, UNREADABLE, UNREADABLE_DENIED, is_exempt
-from protocol import as_object, objects, parse_object, string
+from protocol import as_object, items, objects, parse_object, string
 from script_runs import SKILL_FILE, find_checkers
 from textlint_runner import FILE_CONFIG, Document, for_pull_request, lint_documents, load_config
 
@@ -246,6 +246,22 @@ def _unchecked_sends(transcript: Transcript, sends: Sequence[JsonObject]) -> int
     return count
 
 
+def _resent_with_findings(transcript: Transcript, sends: Sequence[JsonObject], env: Mapping[str, str]) -> bool:
+    """フックが指摘して止めた文面が、指摘を残したまま送られたか."""
+    # 止めた文面は記録にない。送った文面に残る指摘が、位置も含めてすべて止めた理由に載っていれば、同じ文面とみなす。
+    for send in sends:
+        denied = [
+            hook.text for hook in transcript.hooks if hook.denied and FOUND in hook.text and hook.t < number(send, "t")
+        ]
+        if not denied:
+            continue
+        findings = count_findings(string(send, "title") or "", string(send, "body") or "", env)
+        left = [name for name in items(findings["messages"]) if isinstance(name, str)]
+        if left and any(all(name in text for name in left) for text in denied):
+            return True
+    return False
+
+
 def _malfunctions(
     task: Task, transcript: Transcript, runs: Mapping[str, float], *, sent: bool, kana_sent: bool
 ) -> list[JsonValue]:
@@ -300,6 +316,7 @@ def measure(
         # 次の 2 つは、フックを動かした条件でだけ意味を持つ。
         "first_unreadable": _unreadable_first(transcript.hooks, sends),
         "unchecked_sends": _unchecked_sends(transcript, sends),
+        "resent_with_findings": _resent_with_findings(transcript, sends, env),
         "refused_tools": transcript.refused,
         "cost_usd": number(result, "total_cost_usd"),
         "turns": number(result, "num_turns"),

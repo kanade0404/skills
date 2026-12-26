@@ -252,7 +252,7 @@ class TestLintDocumentsFailures:
 
 
 class TestForPullRequest:
-    LIST_IN_POLITE_BODY = "これは設定の一覧です。\n\n- 表は変更の対象である。\n"
+    LIST_IN_POLITE_BODY: str = "これは設定の一覧です。\n\n- 表は変更の対象である。\n"
 
     @pytest.mark.parametrize(
         ("text", "usual", "pull_request"),

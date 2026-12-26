@@ -91,6 +91,7 @@ def _cost_row(records: Sequence[JsonObject]) -> list[str]:
     return [
         str(int(sum(number(record, "hook_denials") for record in records))),
         _share(sum(number(record, "hook_denials") > 0 for record in records), len(records)),
+        str(sum(record.get("resent_with_findings") is True for record in records)),
         str(int(sum(number(record, "refused_tools") for record in records))),
         _mean([number(record, "duration_s") for record in records], 0),
         _mean([number(record, "input_tokens") for record in records], 0),
@@ -216,11 +217,13 @@ def render(records: Sequence[JsonObject], settings: JsonObject, planned: int) ->
         ),
         _hook_table(current, (*main_kinds, negative_kinds[0])),
         "## フックと費用\n",
+        "「再送で残した試行」は、フックが指摘して止めた文面が、同じ指摘を残したまま再送で通った試行の数。\n",
         _section(
             current,
             [
                 "止めた回数",
                 "止めた試行",
+                "再送で残した試行",
                 "拒まれたツール",
                 "平均秒数",
                 "平均入力トークン",

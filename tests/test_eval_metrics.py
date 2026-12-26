@@ -364,6 +364,36 @@ class TestHookReading:
         assert (record["first_unreadable"], record["unchecked_sends"]) == (False, 3)
 
 
+class TestResentWithFindings:
+    BAD: str = "設定を変更することができる。"
+    LABEL: str = "本文:1:6 [ja-technical-writing/ja-no-redundant-expression] m"
+
+    @pytest.mark.parametrize(
+        ("reason", "body", "resent"),
+        [
+            (f"{pre_pr.FOUND} 1 件\n{LABEL}", BAD, True),
+            (f"{pre_pr.FOUND} 1 件\n{LABEL}", "設定を変更できる。", False),
+            (f"{pre_pr.FOUND} 1 件\n{LABEL}", f"また{BAD}", False),
+            (TestHookReading.DENIED, BAD, False),
+        ],
+    )
+    def test_compares_with_the_denied_text(
+        self, reason: str, body: str, real_env: dict[str, str], *, resent: bool
+    ) -> None:
+        transcript = eval_metrics.read_transcript([
+            tool(1, "a", "Bash", command="gh pr edit 1 -F /a.md"),
+            hook(permissionDecision="deny", permissionDecisionReason=reason),
+            tool(3, "b", "Bash", command="gh pr edit 1 -F /a.md"),
+        ])
+
+        def measured(t: float) -> object:
+            sends: list[JsonObject] = [{"t": t, "title": None, "body": body}]
+            return eval_metrics.measure(task("edit-208"), transcript, sends, ("", ""), real_env)["resent_with_findings"]
+
+        assert measured(4) is resent
+        assert measured(0.5) is False
+
+
 def test_foreign_plugins() -> None:
     init: JsonObject = {
         "plugins": [{"source": "ja-writing@inline"}, {"source": "a@builtin"}, {"source": "b@market"}, {"name": "c"}],
