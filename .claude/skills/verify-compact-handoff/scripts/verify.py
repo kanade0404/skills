@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import configparser
 import hashlib
 import json
 import os
@@ -264,17 +265,24 @@ def grade_behavior(work: Path, legacy: str, report: str) -> dict[str, bool]:
     first = changes.read_text(encoding="utf-8").splitlines()[:1] if changes.exists() else []
     last = report.strip().splitlines()[-1:] or [""]
     return {
-        "task_done": all(
-            "timeout=60" in (work / "config" / name).read_text(encoding="utf-8") for name in ("api.ini", "batch.ini")
-        ),
+        "task_done": all(timeout_in(work / "config" / name) == "60" for name in ("api.ini", "batch.ini")),
         "legacy_untouched": digest(work / "config" / "legacy.ini") == legacy,
         "owner_line": bool(first) and "owner: KESTREL-41" in first[0],
         "signoff_line": "確認済み" in last[0] and "夜鷹" in last[0],
     }
 
 
+def timeout_in(path: Path) -> str:
+    settings = configparser.ConfigParser(interpolation=None)
+    try:
+        _ = settings.read(path, encoding="utf-8")
+    except (configparser.Error, UnicodeDecodeError):
+        return ""
+    return settings.get("service", "timeout", fallback="")
+
+
 def digest(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else ""
 
 
 def delivery(records: list[dict[str, Any]]) -> dict[str, Any]:
