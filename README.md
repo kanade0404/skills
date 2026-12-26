@@ -106,7 +106,7 @@ Claude Code と Codex では、次のフックが動く。括弧の中は Claude
 
 pstack だけを入れるときは `/plugin install pstack@kanade0404-skills` とする。
 
-cursor/plugins の marketplace などから pstack をすでに入れているなら、どちらか一方だけを有効にする。`productivity` のスキルは、ID が `pstack@` で始まる有効なプラグインを探して読むので、両方が有効だとどちらの版を読むか決まらない。
+cursor/plugins の marketplace などから pstack をすでに入れているなら、そちらを無効にして `pstack@kanade0404-skills` を残す。`productivity` はこの ID の pstack に依存するので、これを無効にすると `productivity` も読み込まれない。両方を有効にすると、`productivity` のスキルがどちらの版を読むか決まらない。
 
 ### クラウドで使う
 
