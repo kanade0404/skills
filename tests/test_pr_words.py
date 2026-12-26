@@ -14,7 +14,7 @@ if TYPE_CHECKING:
 
 def positions(side: str, text: str, env: dict[str, str]) -> list[tuple[int, int]]:
     (messages,) = find_words([(side, text)], env)
-    assert {message.message for message in messages} <= {"写し => 同梱・取り込み"}
+    assert {message.message for message in messages} <= {"写し => 同梱・取り込み・コピー"}
     return [(message.line, message.column) for message in messages]
 
 
@@ -99,6 +99,15 @@ def test_other_line_breaks(real_env: dict[str, str]) -> None:
 @pytest.mark.parametrize(
     ("text", "message"),
     [
+        ("定義を写す。", "写す => コピーする・取り込む"),
+        ("定義を写しました。", "写しました => コピーする・取り込む"),
+        ("スキルを写して配る", "写して => コピーする・取り込む"),
+        ("`a.md` を写した。", "写した => コピーする・取り込む"),
+        ("ほかの環境へ写せる。", "写せる => コピーする・取り込む"),
+        ("値が写されて届く。", "写されて => コピーする・取り込む"),
+        ("定義を写し、値を直す。", "写し => コピーする・取り込む"),
+        ("定義を写し取る。", "写し取る => コピーする・取り込む"),
+        ("カメラの設定を写す。", "写す => コピーする・取り込む"),
         ("列名への写像を直す。", "写像 => 変換・対応付け"),
         ("通知の配線を足す。", "配線 => 設定・組み込み・接続"),
         ("安全な側に倒す。", "に倒す => にする・を優先する"),
@@ -147,6 +156,9 @@ def test_finds_each_word(text: str, message: str, real_env: dict[str, str]) -> N
 @pytest.mark.parametrize(
     "text",
     [
+        "写真を写す。画面に写した。カメラで手元を写す。鏡に姿を写す。",
+        "書き写す。複写した。転写される。描写しました。試写して選ぶ。",
+        "手本を写す。画面に写る。姿を映す。写し出す。",
         "詳細化写像と線形写像と恒等写像を比べる。",
         "配線図と配線工事と電気配線を確かめる。",
         "レバーを手前に倒す。横に倒れた。敵を倒す。",
@@ -177,7 +189,7 @@ def test_suggestions_are_not_stopped(real_env: dict[str, str]) -> None:
     key = "  - expected: "
     lines = PR_WORDS.read_text(encoding="utf-8").splitlines()
     texts = [(BODY, line[len(key) :]) for line in lines if line.startswith(key)]
-    assert find_words(texts, real_env) == [[]] * 20
+    assert find_words(texts, real_env) == [[]] * 21
 
 
 def test_title(real_env: dict[str, str]) -> None:

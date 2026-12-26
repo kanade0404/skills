@@ -85,7 +85,7 @@ class TestRun:
         assert capsys.readouterr().out == "同梱にないため無視した設定: prh\n"
         assert lint.run(["--pr", "a.md", "b.md"], real_env, tmp_path) == 1
         assert capsys.readouterr().out == (
-            "a.md:1:18  error  写し => 同梱・取り込み  prh\n同梱にないため無視した設定: prh\n"
+            "a.md:1:18  error  写し => 同梱・取り込み・コピー  prh\n同梱にないため無視した設定: prh\n"
         )
 
     def test_pr_skips_what_the_hook_skips(

@@ -131,7 +131,7 @@ def test_count_findings(real_env: dict[str, str]) -> None:
         "raw": 2,
         "adjusted": 1,
         "words": 1,
-        "messages": ["題名:1:4 [prh] 写し => 同梱・取り込み"],
+        "messages": ["題名:1:4 [prh] 写し => 同梱・取り込み・コピー"],
     }
 
 

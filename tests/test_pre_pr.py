@@ -182,8 +182,8 @@ class TestRun:
         for environment in (env, env, {**env, "CLAUDE_PROJECT_DIR": str(tmp_path)}):
             decision, reason = decide(stdin, environment)
             assert decision == "deny"
-            assert "題名:1:4 [prh] 写し => 同梱・取り込み" in reason
-            assert "本文:1:4 [prh] 写し => 同梱・取り込み" in reason
+            assert "題名:1:4 [prh] 写し => 同梱・取り込み・コピー" in reason
+            assert "本文:1:4 [prh] 写し => 同梱・取り込み・コピー" in reason
             assert "同じ文面を再送しても通りません" in reason
             assert "そのまま再送すれば通ります" not in reason
         assert decide(bash("gh pr create -t x -b '定義の写しを置く。'", None), env)[0] == "deny"
