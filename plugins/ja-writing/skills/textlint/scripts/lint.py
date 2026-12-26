@@ -21,6 +21,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from post_edit import REPORTED_SEVERITIES
 from pr_submission import BODY
 from pr_words import find_words, unify_line_breaks
 from pre_pr import is_exempt
@@ -91,7 +92,14 @@ def _as_pull_request(report: Report, documents: Sequence[Document], env: Mapping
             result,
             messages=tuple(
                 sorted(
-                    (*(m for m in result.messages if not is_exempt(BODY, text, m)), *words),
+                    (
+                        *(
+                            m
+                            for m in result.messages
+                            if m.severity in REPORTED_SEVERITIES and not is_exempt(BODY, text, m)
+                        ),
+                        *words,
+                    ),
                     key=lambda m: (m.line, m.column),
                 )
             ),

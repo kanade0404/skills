@@ -100,6 +100,16 @@ class TestRun:
         assert lint.run(["--pr", "a.md"], real_env, tmp_path) == 1
         assert [line.partition(" ")[0] for line in capsys.readouterr().out.splitlines()] == ["a.md:5:29"]
 
+    def test_pr_drops_info(self, tmp_path: Path, real_env: dict[str, str], capsys: pytest.CaptureFixture[str]) -> None:
+        """フックは info の指摘を数えないので、--pr でも出さない."""
+        _ = write(tmp_path, "a.md", CLEAN)
+        rule = '{"sentence-length": {"max": 1, "severity": "info"}}'
+        _ = write(tmp_path, ".textlintrc.json", f'{{"rules": {{"preset-ja-technical-writing": {rule}}}}}')
+        assert lint.run(["a.md"], real_env, tmp_path) == 0
+        assert "  info  " in capsys.readouterr().out
+        assert lint.run(["--pr", "a.md"], real_env, tmp_path) == 0
+        assert not capsys.readouterr().out
+
     def test_pr_keeps_the_style(
         self, tmp_path: Path, real_env: dict[str, str], capsys: pytest.CaptureFixture[str]
     ) -> None:
