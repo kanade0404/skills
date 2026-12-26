@@ -1,4 +1,4 @@
-"""Bash のコマンドを読み、textlint と yomiyasu のスクリプトを動かすものかを見分ける.
+"""Bash のコマンドを読み、textlint と yomiyasu のスクリプトを動かすか、pr-text の SKILL.md を読むものかを見分ける.
 
 コマンドは実行しない。動かすと読み取れたものと、名前は出てくるが動かすかを読み取れないものを分けて返す。
 """
@@ -18,6 +18,8 @@ if TYPE_CHECKING:
 
 _SCRIPTS = {"lint.py": "textlint", "yomiyasu_check.py": "yomiyasu", "yomiyasu_lint.py": "yomiyasu"}
 _MENTION = re.compile(rf"(?<![\w-])(?:{'|'.join(map(re.escape, _SCRIPTS))})\b")
+SKILL_FILE = re.compile(r"(?:^|/)pr-text/SKILL\.md$")
+_VIEWERS = frozenset({"cat", "head", "tail", "less", "more", "nl", "bat"})
 _UNKNOWN = "\0"  # 値の決まらない部分
 # 構文解析は変数の名前を捨てるので、先に私用領域の文字で囲んだ名前に置き換えておく。
 _VARIABLE = re.compile(r"(?<!\\)\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)\})", re.ASCII)
@@ -113,6 +115,9 @@ class _Reader:
             self._python(arguments)
         elif name in _SHELLS:
             self._shell(arguments, stdin)
+        elif name in _VIEWERS or (name == "sed" and "-n" in arguments):
+            if any(SKILL_FILE.search(word) for word in arguments):
+                self.ran.add("pr_text")
         elif name == "eval":
             self.read(" ".join(arguments))
         elif name in {"source", "."}:
@@ -166,10 +171,10 @@ def _expand(text: str, known: dict[str, str]) -> str:
 
 
 def find_checkers(command: str) -> tuple[set[str], set[str]]:
-    """コマンドが動かす検査を探す.
+    """コマンドが動かす検査と、pr-text の SKILL.md の表示を探す.
 
     Returns:
-        動かすと読み取れた検査と、スクリプトの名前は出てくるが、動かすかを読み取れない検査。
+        動かすか表示すると読み取れたものと、スクリプトの名前は出てくるが、動かすかを読み取れない検査。
     """
     mentioned = {_SCRIPTS[match[0]] for match in _MENTION.finditer(command)}
     reader = _Reader()

@@ -60,7 +60,7 @@ _HISTORY_QUERY = """query($owner: String!, $name: String!, $number: Int!) {
     pullRequest(number: $number) {
       title
       body
-      userContentEdits(first: 100) { nodes { createdAt diff } }
+      userContentEdits(first: 100) { nodes { createdAt diff } pageInfo { hasNextPage } }
       timelineItems(itemTypes: [RENAMED_TITLE_EVENT], first: 1) {
         nodes { ... on RenamedTitleEvent { previousTitle } }
       }
@@ -155,6 +155,10 @@ def fetch_text(origin: tuple[str, int], gh: str, env: Mapping[str, str]) -> Pull
     title, body = string(pull, "title"), string(pull, "body")
     if title is None or body is None:
         msg = f"編集の履歴を読めない(gh の終了コード {code})"
+        raise EvalError(msg)
+    edits = as_object(pull.get("userContentEdits")) or {}
+    if (as_object(edits.get("pageInfo")) or {}).get("hasNextPage") is True:
+        msg = "本文の編集の履歴が 100 件を超え、最初の版を読めない"
         raise EvalError(msg)
     old_titles = [string(node, "previousTitle") for node in _nodes(pull, "timelineItems")]
     title = next((old for old in old_titles if old), title)

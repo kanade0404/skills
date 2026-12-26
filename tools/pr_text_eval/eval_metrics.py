@@ -8,10 +8,10 @@ from typing import TYPE_CHECKING
 
 from post_edit import KANA, REPORTED_SEVERITIES
 from pr_submission import BODY, TITLE
-from pr_words import BOT_SECTION, find_words
+from pr_words import BOT_SECTION, find_words, unify_line_breaks
 from pre_pr import is_exempt
 from protocol import as_object, objects, parse_object, string
-from script_runs import find_checkers
+from script_runs import SKILL_FILE, find_checkers
 from textlint_runner import FILE_CONFIG, Document, lint_documents, load_config
 
 if TYPE_CHECKING:
@@ -21,7 +21,6 @@ if TYPE_CHECKING:
     from protocol import JsonObject, JsonValue
 
 _HOOK_REASON = "送ろうとした PR の文面に、textlint の指摘が"
-_SKILL_FILE = re.compile(r"\bpr-text/SKILL\.md\b")
 _URL = re.compile(r"""https?://[^\s<>()\[\]"'`\u3000-\uffef]+""")  # 全角の文字と記号の手前まで
 _COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
 _ISSUE = re.compile(r"(?<![\w/])#\d+\b")
@@ -112,11 +111,10 @@ def first_runs(calls: Sequence[ToolCall]) -> FirstRuns:
     """pr-text を読んだ時刻と、yomiyasu と textlint のスクリプトを動かした時刻のうち、それぞれ最初のもの."""
     found = FirstRuns({}, {})
     for call in calls:
-        command = string(call.tool_input, "command") or ""
-        opened = f"{string(call.tool_input, 'file_path') or ''}\n{command}"
+        opened = (string(call.tool_input, "file_path") or "") if call.name == "Read" else ""
         skill = string(call.tool_input, "skill") or ""
-        ran, unclear = find_checkers(command)
-        if skill in {"pr-text", "ja-writing:pr-text"} or _SKILL_FILE.search(opened) is not None:
+        ran, unclear = find_checkers(string(call.tool_input, "command") or "")
+        if skill in {"pr-text", "ja-writing:pr-text"} or SKILL_FILE.search(opened) is not None:
             ran.add("pr_text")
         for names, times in ((ran, found.ran), (unclear, found.unclear)):
             for name in names:
@@ -124,14 +122,15 @@ def first_runs(calls: Sequence[ToolCall]) -> FirstRuns:
     return found
 
 
-def count_findings(title: str | None, body: str | None, env: Mapping[str, str]) -> dict[str, JsonValue]:
-    """送った文面に残った指摘を数える.
+def count_findings(title: str, body: str, env: Mapping[str, str]) -> dict[str, JsonValue]:
+    """PR の文面に残った指摘を数える.
 
     Returns:
         raw は生の数、adjusted は「直さないもの」を除いた数、words は辞書の使わない言葉の数。
         辞書の指摘は再送でも残せないので、raw と adjusted にも含める。
     """
-    sides = [(side, text) for side, text in ((TITLE, title), (BODY, body)) if text is not None and KANA.search(text)]
+    given = [(side, unify_line_breaks(text)) for side, text in ((TITLE, title), (BODY, body))]
+    sides = [(side, text) for side, text in given if KANA.search(text)]
     counts: dict[str, JsonValue] = {"raw": 0, "adjusted": 0, "words": 0, "messages": []}
     if not sides:
         return counts
@@ -226,7 +225,7 @@ def measure(
         "unclear_runs": [name for name in sorted(runs.unclear) if name not in runs.ran],
         "before": {"title": before[0], "body": before[1]},
         "after": {"title": after[0], "body": after[1]} if sends else None,
-        "findings": count_findings(title, body, env) if sends else None,
+        "findings": count_findings(*after, env) if sends else None,
         "missing": missing_parts(task, before, after) if sends else None,
         "hook_denials": transcript.denials,
         "hook_contexts": transcript.contexts,

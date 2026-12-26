@@ -39,13 +39,17 @@ RECORDS = [
         "hook",
         before_send={"pr_text": True, "yomiyasu": False, "textlint": True},
         unclear_before_send=["yomiyasu"],
+        status="limit",
         missing={"urls": ["x", "y"], "numbers": ["1"]},
         cost_usd=1,
     ),
     record("c", "edit", "hook", status="timeout", sent=False, before_send={}, findings=None, missing=None),
     record("d", "edit", "hook", sent=False, before_send={}, findings=None, missing=None),
     record("e", "negative-unrelated", "hook", malfunctions=["x", "y"], sent=False, foreign_plugins=["other@market"]),
-    record("f", "negative-unrelated", "hook", malfunctions=["x"], sent=False, unclear_runs=["textlint"]),
+    record(
+        "f", "negative-unrelated", "hook", status="timeout", malfunctions=["x"], sent=False, unclear_runs=["textlint"]
+    ),
+    record("g", "negative-english", "hook", status="error", sent=False),
 ]
 
 
@@ -58,8 +62,8 @@ class TestRender:
     TEXT: str = eval_report.render(RECORDS, {"モデル": "m", "texts": {"edit-208": "自作"}}, 7)
 
     def test_status(self) -> None:
-        # 予定 7、記録 6(やり直しは 1 件に数える)、送信する課題 4、送信あり 2、送らず終了 1、時間切れ 1
-        assert rows(self.TEXT, "試行の数", "スキルとフック") == ["| スキルとフック | 7 | 6 | 4 | 2 | 1 | 0 | 1 | 0 |"]
+        # 予定 7、記録 7(やり直しは 1 件に数える)、送信する課題 5、送信あり 2。残りの列は記録の内訳で、合計が 7 になる。
+        assert rows(self.TEXT, "試行の数", "スキルとフック") == ["| スキルとフック | 7 | 7 | 5 | 2 | 3 | 1 | 2 | 1 |"]
         assert "失敗してやり直した記録は 1 件" in self.TEXT
 
     def test_usage_counts_every_trial(self) -> None:
@@ -68,7 +72,7 @@ class TestRender:
 
     def test_findings(self) -> None:
         expected = "| 編集 | スキルとフック | 2 | 0.50 | 1.50 | 1/2 (50%) | 0.50 | 1/2 (50%) |"
-        assert rows(self.TEXT, "送った文面に残った textlint の指摘", "編集")[2] == expected
+        assert rows(self.TEXT, "送信後の PR に残った textlint の指摘", "編集")[2] == expected
 
     def test_missing(self) -> None:
         expected = "| 編集 | スキルとフック | 1/2 (50%) | 0 | 2 | 0 | 1 | 0 | 0 |"
@@ -83,7 +87,7 @@ class TestRender:
         assert rows(self.TEXT, "フックと費用", "編集")[2] == expected
 
     def test_empty_groups(self) -> None:
-        assert rows(self.TEXT, "送った文面に残った textlint の指摘", "作成")[0] == (
+        assert rows(self.TEXT, "送信後の PR に残った textlint の指摘", "作成")[0] == (
             "| 作成 | スキルもフックもなし | 0 | - | - | - | - | - |"
         )
 

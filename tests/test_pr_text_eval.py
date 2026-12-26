@@ -90,7 +90,7 @@ class TestEndToEnd:
         out = repo / ".verify-evidence" / "pr-text-eval" / "default"
         summary = (out / "summary.md").read_text(encoding="utf-8")
         for line in (
-            "| スキルとフック | 8 | 8 | 6 | 6 | 0 | 0 | 0 | 0 |",
+            "| スキルとフック | 8 | 8 | 6 | 6 | 8 | 0 | 0 | 0 |",
             "| 作成 | スキルもフックもなし | 0/2 (0%) | 0/2 (0%) | 0/2 (0%) | 0/2 (0%) |",
             "| 作成 | スキルだけ | 2/2 (100%) | 2/2 (100%) | 2/2 (100%) | 2/2 (100%) |",
             "| 作成 | スキルとフック | 0/2 (0%) | 0/2 (0%) | 2/2 (100%) | 0/2 (0%) |",
@@ -317,6 +317,11 @@ class TestFetchText:
         pull = {**HISTORY, "userContentEdits": {"nodes": [{"createdAt": "2026-01", "diff": None}]}}
         with pytest.raises(EvalError, match="残っていない"):
             _ = self.fetch(env, pull)
+
+    def test_too_many_edits(self, env: dict[str, str]) -> None:
+        edits = {"nodes": [{"createdAt": "2026-02", "diff": "新しい版"}], "pageInfo": {"hasNextPage": True}}
+        with pytest.raises(EvalError, match="100 件を超え"):
+            _ = self.fetch(env, {**HISTORY, "userContentEdits": edits})
 
     @pytest.mark.parametrize(("pull", "code"), [(None, 0), (HISTORY, 1)])
     def test_unreadable(self, env: dict[str, str], pull: object, code: int) -> None:

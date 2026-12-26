@@ -7,6 +7,7 @@ import pytest
 
 import eval_metrics
 from eval_tasks import TASKS, Task
+from protocol import as_object
 
 if TYPE_CHECKING:
     from protocol import JsonObject
@@ -91,6 +92,12 @@ class TestFirstRuns:
             ("Bash", {"command": "python3 yomiyasu_lint.py a.md"}, {"yomiyasu"}),
             ("Bash", {"command": "cat /p/textlint/scripts/lint.py; ls yomiyasu_check.py"}, set[str]()),
             ("Skill", {"skill": "ja-writing:textlint"}, set[str]()),
+            ("Bash", {"command": "sed -n 1,99p $P/pr-text/SKILL.md"}, {"pr_text"}),
+            ("Bash", {"command": "for f in a.md /p/pr-text/SKILL.md; do cat $f; done"}, {"pr_text"}),
+            ("Bash", {"command": "echo 手順は pr-text/SKILL.md にある"}, set[str]()),
+            ("Bash", {"command": "cat > a.md <<'EOF'\ncat /p/pr-text/SKILL.md\nEOF"}, set[str]()),
+            ("Bash", {"command": "sed -i s/a/b/ /p/pr-text/SKILL.md; ls /p/pr-text/SKILL.md"}, set[str]()),
+            ("Write", {"file_path": "/p/skills/pr-text/SKILL.md"}, set[str]()),
         ],
     )
     def test_detects(self, name: str, tool_input: JsonObject, expected: set[str]) -> None:
@@ -111,7 +118,7 @@ def test_count_findings(real_env: dict[str, str]) -> None:
         "words": 0,
         "messages": ["本文:1:6 [ja-technical-writing/ja-no-redundant-expression]"],
     }
-    assert eval_metrics.count_findings("Fix", None, {}) == {
+    assert eval_metrics.count_findings("Fix", "", {}) == {
         "raw": 0,
         "adjusted": 0,
         "words": 0,
@@ -172,6 +179,19 @@ class TestMeasure:
         assert record["missing"] == {"urls": [], "issues": [], "numbers": ["7"], "comments": [], "attribution": []}
         assert (record["cost_usd"], record["turns"], record["input_tokens"], record["output_tokens"]) == (0.5, 4, 3, 0)
         assert record["malfunctions"] == []
+
+    def test_unsent_side_is_checked_too(self, real_env: dict[str, str]) -> None:
+        """片方だけを送った試行でも、PR に残る文面の全体で指摘を数える."""
+        transcript = eval_metrics.read_transcript([])
+        before = ("定義の写し", "a\r定義の写しを置く。")
+
+        def words(**sent: str) -> object:
+            record = eval_metrics.measure(task("edit-208"), transcript, [{"t": 5, **sent}], before, real_env)
+            return (as_object(record["findings"]) or {})["words"]
+
+        assert words(title="直す") == 1
+        assert words(body="直す。") == 1
+        assert words(title="直す", body="直す。") == 0
 
     def test_unclear_runs_are_not_credited(self) -> None:
         transcript = eval_metrics.read_transcript([

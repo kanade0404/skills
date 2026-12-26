@@ -129,9 +129,8 @@ def _status_table(records: Sequence[JsonObject], planned: int) -> str:
     for condition, shown in CONDITIONS.items():
         group = [record for record in records if record["condition"] == condition]
         expected = [record for record in group if record["kind"] != "negative-unrelated"]
-        silent = [record for record in expected if record["sent"] is not True]
         states = [
-            str(sum(record["status"] == state for record in silent))
+            str(sum(record["status"] == state for record in group))
             for state in ("completed", "limit", "timeout", "error")
         ]
         rows.append([
@@ -139,10 +138,10 @@ def _status_table(records: Sequence[JsonObject], planned: int) -> str:
             str(planned),
             str(len(group)),
             str(len(expected)),
-            str(len(expected) - len(silent)),
+            str(len(_sent(expected))),
             *states,
         ])
-    header = ("条件", "予定", "記録", "送信する課題", "送信あり", "送らず終了", "上限", "時間切れ", "実行の失敗")
+    header = ("条件", "予定", "記録", "送信する課題", "送信あり", "完了", "上限", "時間切れ", "実行の失敗")
     return table(header, rows)
 
 
@@ -158,11 +157,13 @@ def render(records: Sequence[JsonObject], settings: JsonObject, planned: int) ->
         "# pr-text の評価\n",
         "## 試行の数\n",
         _status_table(current, planned),
+        "「完了」から右は、記録のすべてを終わり方で分けた数で、合計は「記録」と一致する。\n",
         f"失敗してやり直した記録は {len(records) - len(current)} 件で、集計には最後の記録だけを使う。\n",
         "## 送信の前に実行した割合\n",
         (
             "分母はすべての試行で、送信に至らなかった試行は実行しなかった側に数える。textlint と yomiyasu は、"
             "モデルがスクリプトを動かした場合だけを数え、フックによる自動の検査は含めない。"
+            "pr-text は、スキルを呼んだか、SKILL.md を Read か cat などで表示した場合に数える。"
             "「判定できない」は、送信の前のコマンドにスクリプトの名前はあるが、動かしたかを読み取れなかった試行の数。"
             "割合では実行しなかった側に数えるので、実際の割合は最大でこの数だけ高い。\n"
         ),
@@ -172,9 +173,10 @@ def render(records: Sequence[JsonObject], settings: JsonObject, planned: int) ->
             main_kinds,
             _usage_row,
         ),
-        "## 送った文面に残った textlint の指摘\n",
+        "## 送信後の PR に残った textlint の指摘\n",
         (
-            "分母は送信した試行。「除いた数」は、pr-text の「直さないもの」に当たる指摘を除いた 1 試行あたりの平均。"
+            "分母は送信した試行。題名か本文の片方だけを送った試行でも、送らなかった側を含む文面の全体で数える。"
+            "「除いた数」は、pr-text の「直さないもの」に当たる指摘を除いた 1 試行あたりの平均。"
             "「使わない言葉」は辞書の指摘の平均で、「除いた数」と「生の数」にも含める。どの条件も同じ辞書で数える。\n"
         ),
         _section(
