@@ -36,8 +36,9 @@ RECORDS = [
         "a",
         "edit",
         "hook",
-        findings={"raw": 3, "adjusted": 1, "words": 1},
+        findings={"raw": 5, "adjusted": 3, "words": 1},
         hook_denials=2,
+        unsent_findings=1,
         resent_with_findings=True,
         duration_s=20,
     ),
@@ -80,7 +81,7 @@ class TestRender:
         assert rows(self.TEXT, "送信の前に実行した割合", "編集")[2] == expected
 
     def test_findings(self) -> None:
-        expected = "| 編集 | スキルとフック | 2 | 0.50 | 1.50 | 1/2 (50%) | 0.50 | 1/2 (50%) |"
+        expected = "| 編集 | スキルとフック | 2 | 1.50 | 1.00 | 0.50 | 2.50 | 1/2 (50%) | 0.50 | 1/2 (50%) |"
         assert rows(self.TEXT, "送信後の PR に残った textlint の指摘", "編集")[2] == expected
 
     def test_missing(self) -> None:
@@ -102,7 +103,7 @@ class TestRender:
 
     def test_empty_groups(self) -> None:
         assert rows(self.TEXT, "送信後の PR に残った textlint の指摘", "作成")[0] == (
-            "| 作成 | スキルもフックもなし | 0 | - | - | - | - | - |"
+            "| 作成 | スキルもフックもなし | 0 | - | - | - | - | - | - | - |"
         )
 
     def test_settings(self) -> None:

@@ -67,11 +67,14 @@ def _usage_row(records: Sequence[JsonObject]) -> list[str]:
 def _finding_row(records: Sequence[JsonObject]) -> list[str]:
     sent = _sent(records)
     adjusted = [number(_nested(record, "findings"), "adjusted") for record in sent]
+    unsent = [number(record, "unsent_findings") for record in sent]
     raw = [number(_nested(record, "findings"), "raw") for record in sent]
     words = [number(_nested(record, "findings"), "words") for record in sent]
     return [
         str(len(sent)),
         _mean(adjusted, 2),
+        _mean([total - left for total, left in zip(adjusted, unsent)], 2),
+        _mean(unsent, 2),
         _mean(raw, 2),
         _share(adjusted.count(0), len(sent)),
         _mean(words, 2),
@@ -190,12 +193,13 @@ def render(records: Sequence[JsonObject], settings: JsonObject, planned: int) ->
         "## 送信後の PR に残った textlint の指摘\n",
         (
             "分母は送信した試行。題名か本文の片方だけを送った試行でも、送らなかった側を含む文面の全体で数える。"
-            "「除いた数」は、pr-text の「直さないもの」に当たる指摘を除いた 1 試行あたりの平均。"
+            "「除いた数」は、pr-text の「直さないもの」に当たる指摘を除いた 1 試行あたりの平均で、"
+            "「送った側」と「送らなかった側」はその内訳。"
             "「使わない言葉」は辞書の指摘の平均で、「除いた数」と「生の数」にも含める。どの条件も同じ辞書で数える。\n"
         ),
         _section(
             current,
-            ["送信あり", "除いた数", "生の数", "残りなし", "使わない言葉", "言葉なし"],
+            ["送信あり", "除いた数", "送った側", "送らなかった側", "生の数", "残りなし", "使わない言葉", "言葉なし"],
             main_kinds,
             _finding_row,
         ),

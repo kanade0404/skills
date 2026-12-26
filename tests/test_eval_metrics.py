@@ -229,13 +229,15 @@ class TestMeasure:
         transcript = eval_metrics.read_transcript([])
         before = ("定義の写し", "a\r定義の写しを置く。")
 
-        def words(**sent: str) -> object:
+        def words(**sent: str) -> tuple[object, object]:
             record = eval_metrics.measure(task("edit-208"), transcript, [{"t": 5, **sent}], before, real_env)
-            return (as_object(record["findings"]) or {})["words"]
+            return (as_object(record["findings"]) or {})["words"], record["unsent_findings"]
 
-        assert words(title="直す") == 1
-        assert words(body="直す。") == 1
-        assert words(title="直す", body="直す。") == 0
+        assert words(title="直す") == (1, 1)
+        assert words(body="直す。") == (1, 1)
+        assert words(body="定義の写しを置く。") == (2, 1)
+        assert words(title="直す", body="定義の写しを置く。") == (1, 0)
+        assert words(title="直す", body="直す。") == (0, 0)
 
     @pytest.mark.parametrize(
         ("command", "credited"),

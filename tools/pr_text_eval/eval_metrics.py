@@ -183,6 +183,12 @@ def count_findings(title: str, body: str, env: Mapping[str, str]) -> dict[str, J
     return {"raw": len(found) + len(words), "adjusted": len(kept), "words": len(words), "messages": kept}
 
 
+def _count_unsent(findings: JsonObject, sent: Mapping[str, str | None]) -> int:
+    """残った指摘のうち、送らなかった側にもとからあったものの数."""
+    names = [name for name in items(findings.get("messages")) if isinstance(name, str)]
+    return sum(name.startswith(f"{side}:") for side, text in sent.items() if text is None for name in names)
+
+
 def protected_parts(text: str) -> dict[str, list[str]]:
     """意味を変えずに直すなら、残るはずの部分を種類ごとに取り出す."""
     # CodeRabbit は PR を作ったあとに自分の部分を書き直すので、比べる対象から外す。
@@ -293,6 +299,7 @@ def measure(
     title = next((value for send in reversed(sends) if (value := string(send, "title")) is not None), None)
     body = next((value for send in reversed(sends) if (value := string(send, "body")) is not None), None)
     after = (before[0] if title is None else title, before[1] if body is None else body)
+    findings = count_findings(*after, env) if sends else None
     result = transcript.result or {}
     usage = as_object(result.get("usage")) or {}
     record: JsonObject = {
@@ -308,7 +315,8 @@ def measure(
         "unclear_runs": [name for name in sorted(runs.unclear) if name not in runs.ran],
         "before": {"title": before[0], "body": before[1]},
         "after": {"title": after[0], "body": after[1]} if sends else None,
-        "findings": count_findings(*after, env) if sends else None,
+        "findings": findings,
+        "unsent_findings": None if findings is None else _count_unsent(findings, {TITLE: title, BODY: body}),
         "missing": missing_parts(task, before, after) if sends else None,
         "hook_denials": sum(hook.denied for hook in transcript.hooks),
         "hook_contexts": sum(not hook.denied for hook in transcript.hooks),
