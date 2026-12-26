@@ -49,8 +49,6 @@ _HARNESS_PREFIXES = (
 )
 _COMMAND_NAME = re.compile(r"<command-name>(.*?)</command-name>", re.DOTALL)
 _COMMAND_ARGS = re.compile(r"<command-args>(.*)</command-args>", re.DOTALL)
-_REJECTED = "The user doesn't want to"
-_REASON = "the user said:\n"
 
 Kind = Literal["発言", "質問への回答", "ツールを拒否した理由"]
 
@@ -130,11 +128,15 @@ def answers_text(result: dict[str, object]) -> str:
     return "\n".join(parts)
 
 
-def rejection_text(block: dict[str, object]) -> str:
-    content = as_text(block.get("content"))
-    if block.get("is_error") is not True or not content.startswith(_REJECTED):
-        return ""
-    return content.partition(_REASON)[2].strip()
+def rejection_text(record: dict[str, object]) -> str:
+    return as_text(record.get("userFeedback")).strip() if record.get("toolDenialKind") == "user-rejected" else ""
+
+
+def question_ids(record: dict[str, object]) -> Iterator[str]:
+    if record.get("type") == "assistant":
+        for block in map(as_dict, as_list(as_dict(record.get("message")).get("content"))):
+            if block.get("type") == "tool_use" and block.get("name") == "AskUserQuestion":
+                yield as_text(block.get("id"))
 
 
 def from_user(source: dict[str, object]) -> bool:
@@ -142,7 +144,7 @@ def from_user(source: dict[str, object]) -> bool:
     return (kind is None or kind == "human") and not any(source.get(flag) is True for flag in _FLAGS)
 
 
-def said_in(record: dict[str, object]) -> Iterator[tuple[Kind, str]]:
+def said_in(record: dict[str, object], questions: Container[str]) -> Iterator[tuple[Kind, str]]:
     if not from_user(record):
         return
     if record.get("type") == "attachment":
@@ -152,11 +154,10 @@ def said_in(record: dict[str, object]) -> Iterator[tuple[Kind, str]]:
             yield "発言", message_text(attachment.get("prompt"))
     elif record.get("type") == "user":
         content = as_dict(record.get("message")).get("content")
-        results = [block for block in map(as_dict, as_list(content)) if block.get("type") == "tool_result"]
-        if results:
+        results = [as_text(block.get("tool_use_id")) for block in map(as_dict, as_list(content))]
+        if any(result in questions for result in results if result):
             yield "質問への回答", answers_text(as_dict(record.get("toolUseResult")))
-        for block in results:
-            yield "ツールを拒否した理由", rejection_text(block)
+        yield "ツールを拒否した理由", rejection_text(record)
         yield "発言", message_text(content)
 
 
@@ -198,6 +199,7 @@ def without_undone(
 def read_history(lines: Iterable[bytes]) -> History:
     statements: list[Statement] = []
     prompts: set[str] = set()
+    questions: set[str] = set()
     parents: dict[str, str] = {}
     leaf = ""
     tokens = 0
@@ -210,7 +212,8 @@ def read_history(lines: Iterable[bytes]) -> History:
         if uuid and record.get("isSidechain") is not True:
             parents[uuid] = as_text(record.get("parentUuid")) or as_text(record.get("logicalParentUuid"))
             leaf = uuid
-        for kind, raw in said_in(record):
+        questions.update(question_ids(record))
+        for kind, raw in said_in(record, questions):
             if raw:
                 text = raw.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace")
                 statements.append(Statement(kind, number, text, uuid))

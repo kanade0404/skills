@@ -1,19 +1,14 @@
 {
   "name": "productivity",
   "displayName": "productivity",
-  "version": "0.1.0",
-  "description": "会話の引き継ぎ、サブエージェントの使いどころ、CodeRabbit のレビュー対応など、作業を進めるためのスキル",
+  "version": "0.3.0",
+  "description": "会話の引き継ぎ、CodeRabbit のレビュー対応、レビューの指摘の記録など、作業を進めるためのスキル",
   "author": { "name": "kanade0404" },
   "repository": "https://github.com/kanade0404/skills",
   "license": "MIT",
-  "keywords": ["handoff", "productivity", "subagent", "coderabbit", "code-review"],
+  "keywords": ["handoff", "productivity", "coderabbit", "code-review"],
+  "dependencies": ["pstack"],
   "userConfig": {
-    "subagent_reminder": {
-      "type": "boolean",
-      "title": "サブエージェントの判断を促す",
-      "description": "セッションの開始時と Agent ツールを呼ぶたびに、subagent-judgment スキルの条件を文脈に入れる（百数十トークン）",
-      "default": true
-    },
     "compact_handoff": {
       "type": "boolean",
       "title": "compact をまたいで発言を引き継ぐ",

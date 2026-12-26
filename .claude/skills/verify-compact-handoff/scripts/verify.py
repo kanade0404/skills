@@ -193,7 +193,8 @@ class Session:
 
     def turn(self, prompt: str, *extra: str) -> str:
         command = [
-            self.claude, "-p", prompt, "--plugin-dir", str(PLUGIN), "--setting-sources", "", "--strict-mcp-config",
+            self.claude, "-p", prompt, "--plugin-dir", str(PLUGIN), "--plugin-dir", str(self.work.parent / "pstack"),
+            "--setting-sources", "", "--strict-mcp-config",
             "--model", self.model, "--max-budget-usd", BUDGET_USD, "--permission-mode", "acceptEdits",
             "--output-format", "json", *extra,
         ]  # fmt: skip
@@ -221,6 +222,12 @@ class Session:
         root = Path(os.environ.get("CLAUDE_CONFIG_DIR", str(Path.home() / ".claude"))) / "projects"
         path = next(root.glob(f"*/{self.session}.jsonl"))
         return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def write_dependency(root: Path) -> None:
+    manifest = root / ".claude-plugin" / "plugin.json"
+    manifest.parent.mkdir(parents=True)
+    _ = manifest.write_text(json.dumps({"name": "pstack", "version": "0.0.0"}), encoding="utf-8")
 
 
 def write_workspace(work: Path) -> None:
@@ -295,7 +302,9 @@ def delivery(records: list[dict[str, Any]]) -> dict[str, Any]:
 
 def run_one(arm: str, index: int, args: argparse.Namespace, claude: str) -> dict[str, Any]:
     started = time.monotonic()
-    work = Path(tempfile.mkdtemp(prefix=f"compact-handoff-{arm}-{index}-")).resolve()
+    base = Path(tempfile.mkdtemp(prefix=f"compact-handoff-{arm}-{index}-")).resolve()
+    work = base / "work"
+    write_dependency(base / "pstack")
     write_workspace(work)
     env = {**os.environ, "COMPACT_HANDOFF": "1" if arm == "on" else "0"}
     session = Session(work, str(uuid.uuid4()), args.model, env, claude)

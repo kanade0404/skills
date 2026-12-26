@@ -112,6 +112,7 @@ def rule(**changes: object) -> dict[str, object]:
     }
 
 
+YAML_CONFIG = ".coderabbit.yaml"
 PATH_RULE = rule(
     id="author",
     **{"class": "unverified-comment-author"},
@@ -138,7 +139,7 @@ def write_repo(root: Path, rules: Sequence[dict[str, object]] = (), records: Seq
     _ = (root / "t.yml").write_text("id: x\n", encoding="utf-8")
     catalog = {"version": 1, "classes": {"prefix-match-identity": {"description": "d", "patterns": ["前方一致"]}}}
     _ = (root / rl.RULES).write_text(json.dumps({**catalog, "rules": list(rules)}, ensure_ascii=False))
-    _ = (root / rl.CONFIG).write_text(f"reviews:\n  {rl.BEGIN}\n  {rl.END}\n  tools: {{}}\n", encoding="utf-8")
+    _ = (root / YAML_CONFIG).write_text(f"reviews:\n  {rl.BEGIN}\n  {rl.END}\n  tools: {{}}\n", encoding="utf-8")
     _ = (root / rl.TABLE).write_text(f"# t\n\n{rl.TABLE_BEGIN}\n{rl.TABLE_END}\n", encoding="utf-8")
     _ = rl.append(root / rl.STORE, {}, records)
     return root
@@ -415,7 +416,7 @@ class TestSync:
         assert rl.sync(root, catalog, store, write=False) == [".coderabbit.yaml", "harness/review-rules.md"]
         assert rl.sync(root, catalog, store, write=True) == [".coderabbit.yaml", "harness/review-rules.md"]
         assert rl.sync(root, catalog, store, write=False) == []
-        config = (root / rl.CONFIG).read_text(encoding="utf-8")
+        config = (root / YAML_CONFIG).read_text(encoding="utf-8")
         assert '    - path: "plugins/**/scripts/*.py"' in config
         assert '      - name: "Author check"' in config
         assert "#190, `4d7fe4c`, `coderabbit:a`" in (root / rl.TABLE).read_text(encoding="utf-8")
@@ -424,6 +425,30 @@ class TestSync:
     def test_empty_blocks(self) -> None:
         assert rl.yaml_block(rl.Catalog()) == ["path_instructions: []", "pre_merge_checks:", "  custom_checks: []"]
         assert rl.cell("a|b\nc") == "a\\|b c"
+
+    def test_typescript_config(self, tmp_path: Path) -> None:
+        root = write_repo(tmp_path, [rule(), PATH_RULE, CHECK_RULE], [record()])
+        (root / YAML_CONFIG).unlink()
+        text = f"export default {{\n  {rl.TS_BEGIN}\n  {rl.TS_END}\n}};\n"
+        _ = (root / rl.TS_CONFIG).write_text(text, encoding="utf-8")
+        catalog = rl.load_catalog(root / rl.RULES)
+        store = rl.load_store(root / rl.STORE)
+        assert rl.sync(root, catalog, store, write=True) == [".coderabbit.config.ts", "harness/review-rules.md"]
+        assert rl.sync(root, catalog, store, write=False) == []
+        config = (root / rl.TS_CONFIG).read_text(encoding="utf-8")
+        assert '      path: "plugins/**/scripts/*.py",\n      instructions: "著者を確かめる",\n    },\n' in config
+        assert '        name: "Author check",\n        mode: "warning",\n' in config
+
+    @pytest.mark.parametrize("name", [".coderabbit.yaml", ".coderabbit.yml"])
+    def test_yaml_wins_over_typescript(self, tmp_path: Path, name: str) -> None:
+        for file in (name, str(rl.TS_CONFIG)):
+            _ = (tmp_path / file).write_text("", encoding="utf-8")
+        catalog = rl.Catalog()
+        assert rl.config_target(tmp_path, catalog) == (Path(name), (rl.yaml_block(catalog), rl.BEGIN, rl.END))
+
+    def test_missing_config(self, tmp_path: Path) -> None:
+        with pytest.raises(rl.LearningError, match="設定が無い"):
+            _ = rl.config_target(tmp_path, rl.Catalog())
 
     def test_missing_markers(self) -> None:
         with pytest.raises(rl.LearningError, match="印が無い"):

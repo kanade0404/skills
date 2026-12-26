@@ -1,13 +1,15 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import ClassVar, TypeVar
+from typing import ClassVar, Literal, TypeVar, Union
 
 import pytest
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 ROOT = Path(__file__).resolve().parent.parent
 PLUGIN_DIRS = sorted(path.parent.parent for path in ROOT.glob("plugins/*/.claude-plugin/plugin.json"))
+# 上流を参照する外部プラグイン。Cursor には上流が別の版を配っているので、Cursor の marketplace には載せない。
+NOT_IN_CURSOR = frozenset({"pstack"})
 
 
 class Strict(BaseModel):
@@ -32,9 +34,22 @@ class PluginInfo(Strict):
 class ClaudePlugin(PluginInfo):
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="allow", frozen=True, strict=True)
 
+    dependencies: list[str] = []
+
 
 class CursorPlugin(PluginInfo):
     skills: str
+
+
+class AntigravityPlugin(PluginInfo):
+    schema_url: Literal["https://antigravity.google/schemas/v1/plugin.json"] = Field(alias="$schema")
+
+
+class GitSubdir(Strict):
+    source: Literal["git-subdir"]
+    url: str = Field(pattern=r"^https://")
+    path: str
+    sha: str = Field(pattern=r"^[0-9a-f]{40}$")
 
 
 class MarketplaceEntry(Strict):
@@ -43,11 +58,21 @@ class MarketplaceEntry(Strict):
     description: str
 
 
+class ExternalEntry(Strict):
+    name: str
+    source: GitSubdir
+    description: str
+
+
+# pydantic は Python 3.9 で注釈の `|` を評価できない。
+ClaudeEntry = Union[MarketplaceEntry, ExternalEntry]
+
+
 class ClaudeMarketplace(Strict):
     name: str
     owner: Person
     description: str
-    plugins: list[MarketplaceEntry]
+    plugins: list[ClaudeEntry]
 
 
 class Metadata(Strict):
@@ -77,11 +102,53 @@ def test_cursor_manifest_matches_claude(directory: Path) -> None:
     assert cursor.skills == "./skills/"
 
 
+@pytest.mark.parametrize("directory", PLUGIN_DIRS, ids=[path.name for path in PLUGIN_DIRS])
+def test_antigravity_manifest_matches_claude(directory: Path) -> None:
+    claude = read(directory / ".claude-plugin" / "plugin.json", ClaudePlugin)
+    antigravity = read(directory / ".antigravity-plugin" / "plugin.json", AntigravityPlugin)
+    shared = set(PluginInfo.model_fields)
+    assert antigravity.model_dump(include=shared) == claude.model_dump(include=shared)
+
+
+def test_claude_marketplace_lists_every_local_plugin() -> None:
+    marketplace = read(ROOT / ".claude-plugin" / "marketplace.json", ClaudeMarketplace)
+    local = {entry.name: entry.source for entry in marketplace.plugins if isinstance(entry, MarketplaceEntry)}
+    assert local == {path.name: f"./plugins/{path.name}" for path in PLUGIN_DIRS}
+
+
+def test_external_plugins_are_not_in_cursor_marketplace() -> None:
+    claude = read(ROOT / ".claude-plugin" / "marketplace.json", ClaudeMarketplace)
+    cursor = read(ROOT / ".cursor-plugin" / "marketplace.json", CursorMarketplace)
+    assert {entry.name for entry in claude.plugins if isinstance(entry, ExternalEntry)} == NOT_IN_CURSOR
+    assert NOT_IN_CURSOR.isdisjoint(entry.name for entry in cursor.plugins)
+
+
+@pytest.mark.parametrize("sha", ["master", "3f7f415", "3F7F415A493A0D5D42C8A178469F0146E8E7F6A1", None])
+def test_external_source_requires_full_sha(sha: str | None) -> None:
+    source = {"source": "git-subdir", "url": "https://github.com/o/r.git", "path": "p", "sha": "0" * 40}
+    assert GitSubdir.model_validate(source).sha == "0" * 40
+    with pytest.raises(ValidationError):
+        _ = GitSubdir.model_validate({**source, "sha": sha})
+
+
+def test_dependencies_are_in_the_same_marketplace() -> None:
+    marketplace = read(ROOT / ".claude-plugin" / "marketplace.json", ClaudeMarketplace)
+    dependencies = {
+        path.name: read(path / ".claude-plugin" / "plugin.json", ClaudePlugin).dependencies for path in PLUGIN_DIRS
+    }
+    assert dependencies["productivity"] == ["pstack"]
+    assert {name for names in dependencies.values() for name in names} <= {entry.name for entry in marketplace.plugins}
+
+
 def test_cursor_marketplace_matches_claude() -> None:
     claude = read(ROOT / ".claude-plugin" / "marketplace.json", ClaudeMarketplace)
     cursor = read(ROOT / ".cursor-plugin" / "marketplace.json", CursorMarketplace)
     assert cursor.name == claude.name
     assert cursor.owner == claude.owner
     assert cursor.metadata == Metadata(description=claude.description)
-    expected = [entry.model_copy(update={"source": entry.source.removeprefix("./")}) for entry in claude.plugins]
+    expected = [
+        entry.model_copy(update={"source": entry.source.removeprefix("./")})
+        for entry in claude.plugins
+        if isinstance(entry, MarketplaceEntry)
+    ]
     assert cursor.plugins == expected
