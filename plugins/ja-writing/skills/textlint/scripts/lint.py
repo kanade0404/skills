@@ -1,10 +1,11 @@
 """スキルから使う CLI.
 
-使い方: python3 lint.py [--fix [--dry-run]] <ファイルかglob>...
+使い方: python3 lint.py [--fix [--dry-run] | --pr] <ファイルかglob>...
 
 - 引数だけ: 検査して指摘を表示する
 - --fix: 自動で直せる指摘を直してファイルに書き戻し、残った指摘を表示する
 - --fix --dry-run: 書き戻さずに差分を表示する
+- --pr: PR の題名か本文として検査する。config/pr-words.yml の使わない言葉も指摘する
 
 error の指摘が残れば終了コード 1 を返す。
 """
@@ -15,9 +16,12 @@ import difflib
 import glob
 import os
 import sys
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from pr_submission import BODY
+from pr_words import find_words
 from textlint_runner import (
     LINTABLE_EXTENSIONS,
     SEVERITY_ERROR,
@@ -33,7 +37,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
     from typing import Literal
 
-_USAGE = "使い方: lint.py [--fix [--dry-run]] <ファイルかglob>...\n"
+_USAGE = "使い方: lint.py [--fix [--dry-run] | --pr] <ファイルかglob>...\n"
 _SEVERITY_NAMES = {1: "warning", 2: "error", 3: "info"}
 
 
@@ -75,11 +79,21 @@ def _read(path: Path) -> Document | None:
         return None
 
 
+def _add_words(report: Report, documents: Sequence[Document], env: Mapping[str, str]) -> Report:
+    found = find_words([(BODY, document.text) for document in documents], env)
+    results = (
+        replace(result, messages=tuple(sorted((*result.messages, *words), key=lambda m: (m.line, m.column))))
+        for result, words in zip(report.results, found)
+    )
+    return replace(report, results=tuple(results))
+
+
 def run(args: Sequence[str], env: Mapping[str, str], cwd: Path) -> Literal[0, 1, 2]:
     fix = "--fix" in args
     dry_run = "--dry-run" in args
-    patterns = [arg for arg in args if arg not in {"--fix", "--dry-run"}]
-    if not patterns or (dry_run and not fix):
+    pr = "--pr" in args
+    patterns = [arg for arg in args if arg not in {"--fix", "--dry-run", "--pr"}]
+    if not patterns or (dry_run and not fix) or (pr and fix):
         _ = sys.stderr.write(_USAGE)
         return 2
     documents = [_read(path) for path in expand(patterns, cwd)]
@@ -88,6 +102,8 @@ def run(args: Sequence[str], env: Mapping[str, str], cwd: Path) -> Literal[0, 1,
     readable = [document for document in documents if document is not None]
     try:
         report = lint_documents(readable, config=choose_file_config(cwd, env), env=env, fix=fix)
+        if pr:
+            report = _add_words(report, readable, env)
     except (TextlintError, OSError) as error:
         _ = sys.stderr.write(f"ja-writing: {error}\n")
         return 2

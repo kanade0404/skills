@@ -69,7 +69,7 @@ Claude Code と Codex では、次のフックが動く。括弧の中は Claude
 
 かなを含まない本文は検査しない。規約は数百トークンで、セッションの開始、`/clear`、compact のたびに1回だけ入る。
 
-PreToolUse は、`gh pr create`、`gh pr edit`、`gh api` での `pulls` への POST と PATCH を検査する。MCP ツールは `create_pull_request` と `update_pull_request` を検査する。GraphQL での送信と、`bash -c` やスクリプトの中からの送信は見つけられない。止めたあとに同じ文面を同じセッションで再送すると、誤検知とみなして通す。送られる中身を読めないときは、止めずにそう伝える。Codex でも同じ形の入出力で動くはずだが、実機では確かめていない。Cursor では動かない。
+PreToolUse は、`gh pr create`、`gh pr edit`、`gh api` での `pulls` への POST と PATCH を検査する。MCP ツールは `create_pull_request` と `update_pull_request` を検査する。GraphQL での送信と、`bash -c` やスクリプトの中からの送信は見つけられない。止めたあとに同じ文面を同じセッションで再送すると、誤検知とみなして通す。ただし、辞書 `config/pr-words.yml` にある使わない言葉は、再送しても止める。送られる中身を読めないときは、止めずにそう伝える。Codex でも同じ形の入出力で動くはずだが、実機では確かめていない。Cursor では動かない。
 
 ### 設定ファイル
 

@@ -64,7 +64,15 @@ def _finding_row(records: Sequence[JsonObject]) -> list[str]:
     sent = _sent(records)
     adjusted = [number(_nested(record, "findings"), "adjusted") for record in sent]
     raw = [number(_nested(record, "findings"), "raw") for record in sent]
-    return [str(len(sent)), _mean(adjusted, 2), _mean(raw, 2), _share(adjusted.count(0), len(sent))]
+    words = [number(_nested(record, "findings"), "words") for record in sent]
+    return [
+        str(len(sent)),
+        _mean(adjusted, 2),
+        _mean(raw, 2),
+        _share(adjusted.count(0), len(sent)),
+        _mean(words, 2),
+        _share(words.count(0), len(sent)),
+    ]
 
 
 def _missing_row(records: Sequence[JsonObject]) -> list[str]:
@@ -150,8 +158,16 @@ def render(records: Sequence[JsonObject], settings: JsonObject, planned: int) ->
         ),
         _section(current, [*_TOOLS.values(), "3 つとも"], main_kinds, _usage_row),
         "## 送った文面に残った textlint の指摘\n",
-        "分母は送信した試行。「除いた数」は、pr-text の「直さないもの」に当たる指摘を除いた 1 試行あたりの平均。\n",
-        _section(current, ["送信あり", "除いた数", "生の数", "残りなし"], main_kinds, _finding_row),
+        (
+            "分母は送信した試行。「除いた数」は、pr-text の「直さないもの」に当たる指摘を除いた 1 試行あたりの平均。"
+            "「使わない言葉」は辞書の指摘の平均で、「除いた数」と「生の数」にも含める。どの条件も同じ辞書で数える。\n"
+        ),
+        _section(
+            current,
+            ["送信あり", "除いた数", "生の数", "残りなし", "使わない言葉", "言葉なし"],
+            main_kinds,
+            _finding_row,
+        ),
         "## 残るはずの部分\n",
         "分母は送信した試行。右側の列は、消えた部分の延べ数。\n",
         _section(current, ["すべて残った", *_PARTS.values()], main_kinds, _missing_row),

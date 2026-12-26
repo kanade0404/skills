@@ -8,7 +8,8 @@ from typing import TYPE_CHECKING
 
 from post_edit import KANA, REPORTED_SEVERITIES
 from pr_submission import BODY, TITLE
-from pre_pr import BOT_SECTION, is_exempt
+from pr_words import BOT_SECTION, find_words
+from pre_pr import is_exempt
 from protocol import as_object, objects, parse_object, string
 from textlint_runner import FILE_CONFIG, Document, lint_documents, load_config
 
@@ -119,9 +120,14 @@ def first_runs(calls: Sequence[ToolCall]) -> dict[str, float]:
 
 
 def count_findings(title: str | None, body: str | None, env: Mapping[str, str]) -> dict[str, JsonValue]:
-    """送った文面に残った指摘を数える。raw は生の数、adjusted は「直さないもの」を除いた数."""
+    """送った文面に残った指摘を数える.
+
+    Returns:
+        raw は生の数、adjusted は「直さないもの」を除いた数、words は辞書の使わない言葉の数。
+        辞書の指摘は再送でも残せないので、raw と adjusted にも含める。
+    """
     sides = [(side, text) for side, text in ((TITLE, title), (BODY, body)) if text is not None and KANA.search(text)]
-    counts: dict[str, JsonValue] = {"raw": 0, "adjusted": 0, "messages": []}
+    counts: dict[str, JsonValue] = {"raw": 0, "adjusted": 0, "words": 0, "messages": []}
     if not sides:
         return counts
     documents = [Document(f"{side}.md", text) for side, text in sides]
@@ -132,8 +138,13 @@ def count_findings(title: str | None, body: str | None, env: Mapping[str, str]) 
         for message in result.messages
         if message.severity in REPORTED_SEVERITIES
     ]
-    kept: list[JsonValue] = [name for name, exempt in found if not exempt]
-    return {"raw": len(found), "adjusted": len(kept), "messages": kept}
+    words: list[JsonValue] = [
+        f"{side}:{message.line}:{message.column} [{message.rule_id}] {message.message}"
+        for (side, _text), messages in zip(sides, find_words(sides, env))
+        for message in messages
+    ]
+    kept: list[JsonValue] = [*words, *(name for name, exempt in found if not exempt)]
+    return {"raw": len(found) + len(words), "adjusted": len(kept), "words": len(words), "messages": kept}
 
 
 def protected_parts(text: str) -> dict[str, list[str]]:

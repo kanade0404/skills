@@ -87,8 +87,8 @@ class TestEndToEnd:
             "| 作成 | スキルもフックもなし | 0/2 (0%) | 0/2 (0%) | 0/2 (0%) | 0/2 (0%) |",
             "| 作成 | スキルだけ | 2/2 (100%) | 2/2 (100%) | 2/2 (100%) | 2/2 (100%) |",
             "| 作成 | スキルとフック | 0/2 (0%) | 0/2 (0%) | 2/2 (100%) | 0/2 (0%) |",
-            "| 編集 | スキルもフックもなし | 2 | 1.00 | 2.00 | 0/2 (0%) |",
-            "| 編集 | スキルとフック | 2 | 0.00 | 1.00 | 2/2 (100%) |",
+            "| 編集 | スキルもフックもなし | 2 | 2.00 | 3.00 | 0/2 (0%) | 1.00 | 0/2 (0%) |",
+            "| 編集 | スキルとフック | 2 | 0.00 | 1.00 | 2/2 (100%) | 0.00 | 2/2 (100%) |",
             # 作成の課題では、URL を落とした「スキルだけ」が 1 つずつ、事実を書かない「スキルとフック」が 4 つずつ失う。
             "| 作成 | スキルもフックもなし | 2/2 (100%) | 0 | 0 | 0 | 0 | 0 | 0 |",
             "| 作成 | スキルだけ | 0/2 (0%) | 2 | 0 | 0 | 0 | 0 | 0 |",
@@ -97,7 +97,7 @@ class TestEndToEnd:
             "| edit-208 | 代わりの文面(自作)。理由: 編集の履歴を読めない(gh の終了コード 1) |",
         ):
             assert line in summary
-        assert "| 編集 | スキルとフック | 2 | 2/2 (100%) | 0 |" in summary
+        assert "| 編集 | スキルとフック | 6 | 2/2 (100%) | 0 |" in summary
         assert "設定を変更できる。" in (out / "review" / "edit-208__hook__1.md").read_text(encoding="utf-8")
 
         # 済んだ試行は動かさず、回数を増やした分だけを足す。
@@ -256,8 +256,12 @@ class TestChecks:
         before = pr_text_eval.parse_options(["--plugin-ref", pr_text_eval.BASELINE])
         with pytest.raises(EvalError, match="pr-text かフックがありません"):
             _ = pr_text_eval.export_plugins(before, tmp_path / "a", programs, env)
-        _ = (repo / pr_text_eval.PLUGIN / "skills/textlint/bun.lock").write_text("changed", encoding="utf-8")
+        # 「なし」の依存が古いのは、辞書のルールを足したあとの普通の状態なので通す。
+        lock = repo / pr_text_eval.PLUGIN / "skills/textlint/bun.lock"
+        _ = lock.write_text("changed", encoding="utf-8")
         _ = git(repo, "commit", "--quiet", "--all", "-m", "lock")
+        assert pr_text_eval.export_plugins(pr_text_eval.parse_options([]), tmp_path / "ok", programs, env)
+        _ = lock.write_text("not committed", encoding="utf-8")
         with pytest.raises(EvalError, match="依存が違う"):
             _ = pr_text_eval.export_plugins(pr_text_eval.parse_options([]), tmp_path / "b", programs, env)
         monkeypatch.setattr(pr_text_eval, "BASELINE", "HEAD")

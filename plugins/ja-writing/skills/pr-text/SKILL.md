@@ -17,8 +17,10 @@ description: PR（プルリクエスト）の題名と本文を GitHub に送る
 3. 推敲した文面に textlint をかけ、指摘を直す。プロジェクトの設定が使われるように、リポジトリの最上位で実行する。`--fix` は、残すべき空白まで削るので使わない。
 
    ```bash
-   python3 <このスキルのディレクトリ>/../textlint/scripts/lint.py <tmp>/title.md <tmp>/body.md
+   python3 <このスキルのディレクトリ>/../textlint/scripts/lint.py --pr <tmp>/title.md <tmp>/body.md
    ```
+
+   `[prh]` の指摘は、`../textlint/config/pr-words.yml` にある「使わない言葉」を示す。`=>` の右の候補から、文脈に合うものを選んで言い換える。
 
 4. yomiyasu の検査を、題名と本文のそれぞれにかける。`--state-dir` を省くと、記録がリポジトリの `.yomiyasu/` に残る。
 
@@ -57,6 +59,8 @@ MCP ツールで送るときは、検査したファイルを読み直し、そ�
 Claude Code と Codex では、PreToolUse フックが送る直前の文面に textlint をかけ、指摘があれば送信を止める。
 このスキルを使わずに送ろうとして止められたら、手順 1 から始める。
 使ったうえで止められたら、残った指摘を直す。「直さないもの」に当たる指摘だけなら、同じ文面をそのまま再送すると通る。
+ただし、`[prh]` の指摘は再送しても通らないので、必ず言い換える。
+その言葉が正しい箇所だけは、利用者に確かめ、同意を得てから、本文のその箇所を `<!-- textlint-disable prh -->` と `<!-- textlint-enable prh -->` で囲む。題名では使えない。
 
 ## 直さないもの
 

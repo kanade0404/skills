@@ -64,7 +64,7 @@ ignore = [
 
 [tool.ruff.lint.isort]
 # スクリプトとテストの共通部品は pythonpath に入れて import する。
-known-first-party = ["textlint_runner", "post_edit", "pre_pr", "pr_submission", "shell_command", "stop", "session_start", "lint", "protocol", "vendor_skill", "vendored_paths", "support", "eval_metrics", "eval_report", "eval_tasks", "fake_gh", "pr_text_eval", "coderabbit_gate", "review_learning"]
+known-first-party = ["textlint_runner", "post_edit", "pre_pr", "pr_submission", "pr_words", "shell_command", "stop", "session_start", "lint", "protocol", "vendor_skill", "vendored_paths", "support", "eval_metrics", "eval_report", "eval_tasks", "fake_gh", "pr_text_eval", "coderabbit_gate", "review_learning"]
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"

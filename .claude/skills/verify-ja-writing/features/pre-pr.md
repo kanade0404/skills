@@ -6,6 +6,7 @@ Claude Code が PR を作るか編集しようとすると、PreToolUse フッ�
 
 - `pre-pr-block` は、既定の block のモードで `permissionDecision: deny` を返し、指摘の一覧と直し方を理由に書く。
 - `pre-pr-resend` は、同じセッションで同じ文面が再送されたら通す。文面が変われば、もう一度検査する。
+- `pre-pr-words` は、辞書 `config/pr-words.yml` の使わない言葉があれば、同じ文面の再送でも止める。
 - `pre-pr-warn` は、warn のモードで指摘を文脈として渡すだけにする。
 - `pre-pr-off` は、off のモードで検査しない。
 - `pre-pr-unreadable` は、送られる中身をコマンドから確かに読めないとき、止めずにそう伝える。

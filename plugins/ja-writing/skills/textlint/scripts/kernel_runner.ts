@@ -60,6 +60,10 @@ const KNOWN_FILTERS: ReadonlyMap<string, string> = new Map([
   ["textlint-filter-rule-allowlist", "textlint-filter-rule-allowlist"],
 ]);
 
+// PR の題名と本文にだけ使う辞書のルール。プロジェクトの設定からは有効にできない。
+const PRH = "textlint-rule-prh";
+const COMMENTS = "textlint-filter-rule-comments";
+
 const PLUGINS = [
   { packageName: "@textlint/textlint-plugin-markdown", pluginId: "markdown" },
   { packageName: "@textlint/textlint-plugin-text", pluginId: "text" },
@@ -141,6 +145,9 @@ const loadPlugin = (load: Load, packageName: string): PluginModule => {
   return loaded;
 };
 
+const loadPlugins = (load: Load): TextlintKernelPlugin[] =>
+  PLUGINS.map(({ packageName, pluginId }) => ({ plugin: loadPlugin(load, packageName), pluginId }));
+
 const buildDescriptors = (config: UnknownRecord, load: Load): Descriptors => {
   const ignored: string[] = [];
   const rules = Object.entries(recordOrEmpty(config["rules"])).flatMap(
@@ -169,8 +176,21 @@ const buildDescriptors = (config: UnknownRecord, load: Load): Descriptors => {
       return [{ options: ruleOptions(setting), rule: loadFilter(load, packageName), ruleId: name }];
     },
   );
-  const plugins = PLUGINS.map(({ packageName, pluginId }) => ({ plugin: loadPlugin(load, packageName), pluginId }));
-  return { filterRules, ignored, plugins, rules };
+  return { filterRules, ignored, plugins: loadPlugins(load), rules };
+};
+
+const dictionaryDescriptors = (dictionary: string, load: Load): Descriptors => {
+  const rule = load(PRH);
+  if (!isRuleModule(rule)) {
+    throw new TypeError(`${PRH} はルールではありません`);
+  }
+  const options = { checkEmphasis: true, checkLink: true, rulePaths: [dictionary] };
+  return {
+    filterRules: [{ options: true, rule: loadFilter(load, COMMENTS), ruleId: "comments" }],
+    ignored: [],
+    plugins: loadPlugins(load),
+    rules: [{ options, rule, ruleId: "prh" }],
+  };
 };
 
 interface Item {
@@ -183,6 +203,7 @@ interface LintRequest {
   readonly depsDir: string;
   readonly fix: boolean;
   readonly config: UnknownRecord;
+  readonly dictionary: string | undefined;
   readonly items: readonly Item[];
 }
 
@@ -229,11 +250,14 @@ const parseRequest = (text: string): LintRequest => {
   if (!isRecord(parsed)) {
     throw new TypeError("依頼が JSON のオブジェクトではありません");
   }
-  const { config, depsDir, fix, items } = parsed;
+  const { config, depsDir, dictionary, fix, items } = parsed;
   if (typeof depsDir !== "string" || typeof fix !== "boolean" || !isRecord(config) || !Array.isArray(items)) {
     throw new TypeError("依頼に depsDir・fix・config・items がそろっていません");
   }
-  return { config, depsDir, fix, items: items.map((item: unknown) => parseItem(item)) };
+  if (dictionary !== undefined && typeof dictionary !== "string") {
+    throw new TypeError("dictionary がパスではありません");
+  }
+  return { config, depsDir, dictionary, fix, items: items.map((item: unknown) => parseItem(item)) };
 };
 
 const report = (messages: readonly ReportedMessage[]): ReportedMessage[] =>
@@ -256,6 +280,13 @@ const lintItem = async ({ descriptors, fix, item, kernel }: LintJob): Promise<It
   return { filePath: item.filePath, messages: report(remaining.messages), output: fixed.output };
 };
 
+const describeRules = ({ config, dictionary }: LintRequest, load: Load): Descriptors => {
+  if (dictionary === undefined) {
+    return buildDescriptors(config, load);
+  }
+  return dictionaryDescriptors(dictionary, load);
+};
+
 const readStdin = async (): Promise<string> => {
   process.stdin.setEncoding("utf8");
   let text = "";
@@ -275,7 +306,7 @@ const run = async (): Promise<void> => {
   if (!isKernelModule(kernelModule)) {
     throw new TypeError("@textlint/kernel を読み込めません");
   }
-  const descriptors = buildDescriptors(request.config, load);
+  const descriptors = describeRules(request, load);
   const kernel = new kernelModule.TextlintKernel();
   const results = await Promise.all(
     request.items.map(async (item) => lintItem({ descriptors, fix: request.fix, item, kernel })),

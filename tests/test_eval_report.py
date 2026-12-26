@@ -32,7 +32,7 @@ def record(key: str, kind: str, condition: str, **fields: JsonValue) -> JsonObje
 
 RECORDS = [
     record("a", "edit", "hook", status="error", sent=False, before_send={}, findings=None, missing=None),
-    record("a", "edit", "hook", findings={"raw": 3, "adjusted": 1}, hook_denials=2, duration_s=20),
+    record("a", "edit", "hook", findings={"raw": 3, "adjusted": 1, "words": 1}, hook_denials=2, duration_s=20),
     record(
         "b",
         "edit",
@@ -66,7 +66,7 @@ class TestRender:
         assert rows(self.TEXT, "送信の前に実行した割合", "編集")[2] == expected
 
     def test_findings(self) -> None:
-        expected = "| 編集 | スキルとフック | 2 | 0.50 | 1.50 | 1/2 (50%) |"
+        expected = "| 編集 | スキルとフック | 2 | 0.50 | 1.50 | 1/2 (50%) | 0.50 | 1/2 (50%) |"
         assert rows(self.TEXT, "送った文面に残った textlint の指摘", "編集")[2] == expected
 
     def test_missing(self) -> None:
@@ -83,7 +83,7 @@ class TestRender:
 
     def test_empty_groups(self) -> None:
         assert rows(self.TEXT, "送った文面に残った textlint の指摘", "作成")[0] == (
-            "| 作成 | スキルもフックもなし | 0 | - | - | - |"
+            "| 作成 | スキルもフックもなし | 0 | - | - | - | - | - |"
         )
 
     def test_settings(self) -> None:

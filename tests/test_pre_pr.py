@@ -112,6 +112,59 @@ class TestRun:
         assert decide(stdin, env)[0] == "deny"
         assert not pre_pr.run(stdin, env)
 
+    def test_word_is_denied_every_time(self, tmp_path: Path, env: dict[str, str]) -> None:
+        _ = (tmp_path / ".textlintrc.json").write_text('{"rules": {}, "filters": {"allowlist": {"allow": ["写し"]}}}')
+        stdin = bash("gh pr create -t '定義の写し' -b '定義の写しを置く。'")
+        for environment in (env, env, {**env, "CLAUDE_PROJECT_DIR": str(tmp_path)}):
+            decision, reason = decide(stdin, environment)
+            assert decision == "deny"
+            assert "題名:1:4 [prh] 写し => 同梱・取り込み" in reason
+            assert "本文:1:4 [prh] 写し => 同梱・取り込み" in reason
+            assert "同じ文面を再送しても通りません" in reason
+            assert "そのまま再送すれば通ります" not in reason
+        assert decide(bash("gh pr create -t x -b '定義の写しを置く。'", None), env)[0] == "deny"
+        assert not pre_pr.run(bash("gh pr create -t '定義の同梱' -b '定義の同梱を置く。'"), env)
+
+    def test_word_is_denied_when_the_record_fails(self, tmp_path: Path, env: dict[str, str]) -> None:
+        _ = (tmp_path / "file").write_text("", encoding="utf-8")
+        broken = {**env, "XDG_CACHE_HOME": str(tmp_path / "file")}
+        decision, reason = decide(bash(f"gh pr create -t x -b '{BAD}定義の写しを置く。'"), broken)
+        assert decision == "deny"
+        assert "ほかの指摘が 1 件" in reason
+        assert "そのまま再送すれば通ります" not in reason
+
+    def test_word_and_other_messages(self, env: dict[str, str]) -> None:
+        stdin = bash(f"gh pr create -t x -b '{BAD}定義の写しを置く。'")
+        decision, reason = decide(stdin, env)
+        assert decision == "deny"
+        assert "指摘が 2 件あります" in reason
+        assert "使わない言葉を直したあとも残れば、もう一度止めます" in reason
+        decision, reason = decide(stdin, env)
+        assert decision == "deny"
+        assert "指摘が 1 件あります" in reason
+        assert "ja-no-redundant-expression" not in reason
+        # 言葉を直した文面は初めて送る文面なので、ほかの指摘で一度止め、再送で通す。
+        fixed = bash(f"gh pr create -t x -b '{BAD}定義の同梱を置く。'")
+        assert decide(fixed, env)[0] == "deny"
+        assert not pre_pr.run(fixed, env)
+
+    def test_word_modes(self, env: dict[str, str]) -> None:
+        stdin = bash("gh pr create -t x -b '定義の写しを置く。'")
+        decision, context = decide(stdin, {**env, "TEXTLINT_PR_MODE": "warn"})
+        assert decision is None
+        assert "本文:1:4 [prh]" in context
+        assert not pre_pr.run(stdin, {**env, "TEXTLINT_PR_MODE": "off"})
+
+    def test_broken_project_config(self, tmp_path: Path, env: dict[str, str]) -> None:
+        _ = (tmp_path / ".textlintrc.json").write_text("{", encoding="utf-8")
+        broken = {**env, "CLAUDE_PROJECT_DIR": str(tmp_path)}
+        decision, reason = decide(bash("gh pr create -t x -b '定義の写しを置く。'"), broken)
+        assert decision == "deny"
+        assert "ほかの検査は、エラーで動きませんでした" in reason
+        decision, context = decide(bash(f"gh pr create -t x -b '{BAD}'"), broken)
+        assert decision is None
+        assert "textlint は未実施" in context
+
     def test_numbers_submissions(self, env: dict[str, str]) -> None:
         _decision, reason = decide(bash(f"gh pr edit 1 -t '直す'; gh pr edit 2 -t '{BAD}'"), env)
         assert "2 件目の題名:1:6" in reason

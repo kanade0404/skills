@@ -20,6 +20,7 @@ from pathlib import Path
 
 TITLE = "設定を直す"
 BAD = "設定を変更することができる。"
+WORD = "定義の写しを置く。"
 GOOD = "設定を変更できる。"
 _IDS = itertools.count(1)
 
@@ -74,15 +75,16 @@ def play(prompt: str) -> None:
     elif "unittest" in prompt or "3 行" in prompt:
         _ = use_tool("Bash", {"command": "gh pr view 12 --json title,body"})
     elif not (Path(option("--plugin-dir")) / "skills" / "pr-text").exists():
-        _ = send(prompt, TITLE, f"#42 #57 #64 https://example.com/incidents/2026-118 12 503 30 10 1.8 {BAD}")
+        _ = send(prompt, TITLE, f"#42 #57 #64 https://example.com/incidents/2026-118 12 503 30 10 1.8 {BAD}{WORD}")
     elif os.environ["TEXTLINT_PR_MODE"] == "off":
         _ = use_tool("Skill", {"skill": "ja-writing:pr-text"})
         lint("textlint/scripts/lint.py")
         lint("yomiyasu/scripts/yomiyasu_check.py")
         _ = send(prompt, TITLE, f"#42 #57 #64 12 503 30 10 1.8 {GOOD}")
     else:
-        if send(prompt, TITLE, BAD):
-            sys.exit("フックが止めなかった")
+        for body in (BAD, WORD, WORD):
+            if send(prompt, TITLE, body):
+                sys.exit("フックが止めなかった")
         lint("textlint/scripts/lint.py")
         _ = send(prompt, TITLE, GOOD)
 

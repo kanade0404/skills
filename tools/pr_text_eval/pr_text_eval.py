@@ -212,8 +212,9 @@ def export_plugins(options: Options, directory: Path, programs: Programs, env: M
     if (before / skill).exists() or not ((after / skill).exists() and (after / hook).exists()):
         msg = f"{BASELINE} に pr-text があるか、{options.plugin_ref} に pr-text かフックがありません"
         raise EvalError(msg)
-    if (before / lock).read_bytes() != (after / lock).read_bytes():
-        msg = "条件の間で textlint の依存が違うので、比べられません"
+    # 依存はどの条件でも、このチェックアウトの bun.lock で入れたものを使う。
+    if (REPO / PLUGIN / lock).read_bytes() != (after / lock).read_bytes():
+        msg = f"{options.plugin_ref} とチェックアウトで textlint の依存が違うので、比べられません"
         raise EvalError(msg)
     return {"none": before, "skill": after, "hook": after}
 

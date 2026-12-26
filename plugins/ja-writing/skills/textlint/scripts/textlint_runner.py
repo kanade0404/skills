@@ -22,6 +22,7 @@ SKILL_ROOT = Path(__file__).resolve().parent.parent
 RUNNER = SKILL_ROOT / "scripts" / "kernel_runner.ts"
 FILE_CONFIG = SKILL_ROOT / "config" / "textlintrc.json"
 CHAT_CONFIG = SKILL_ROOT / "config" / "chat.json"
+PR_WORDS = SKILL_ROOT / "config" / "pr-words.yml"
 LINTABLE_EXTENSIONS = frozenset({".md", ".markdown", ".mdown", ".mkdn", ".txt", ".text"})
 MINIMUM_BUN = (1, 3)
 SEVERITY_ERROR = 2
@@ -211,12 +212,21 @@ def lint_documents(
     env: Mapping[str, str],
     fix: bool = False,
 ) -> Report:
+    return _run_kernel(documents, {"config": config.data, "fix": fix}, config.source, env)
+
+
+def lint_words(documents: Iterable[Document], *, dictionary: Path, env: Mapping[str, str]) -> Report:
+    """辞書のルール(prh)だけで検査する。プロジェクトの設定には左右されない."""
+    options: JsonObject = {"config": {}, "dictionary": str(dictionary), "fix": False}
+    return _run_kernel(documents, options, str(dictionary), env)
+
+
+def _run_kernel(documents: Iterable[Document], options: JsonObject, source: str, env: Mapping[str, str]) -> Report:
     bun = _bun(env)
     directory = ensure_installed(env)
     request = {
+        **options,
         "depsDir": str(directory),
-        "fix": fix,
-        "config": config.data,
         "items": [{"filePath": doc.file_path, "ext": _ext(doc.file_path), "text": doc.text} for doc in documents],
     }
     result = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - bun は which で解決した絶対パス、ランナーは同梱のファイル
@@ -236,5 +246,5 @@ def lint_documents(
     return Report(
         results=tuple(_parse_result(as_object(item) or {}) for item in items(response.get("results"))),
         ignored=tuple(name for name in items(response.get("ignored")) if isinstance(name, str)),
-        source=config.source,
+        source=source,
     )

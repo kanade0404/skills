@@ -5,16 +5,18 @@ import json
 import os
 import re
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from post_edit import KANA, REPORTED_SEVERITIES
 from pr_submission import BODY, TITLE, Submission, find_submissions
+from pr_words import HOW_TO_FIX, find_words, in_bot_section, text_before
 from protocol import PreToolUseInput, PreToolUseOutput, parse_pre_tool_use
 from textlint_runner import SKILL_ROOT, Document, Message, TextlintError, choose_file_config, lint_documents
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Callable, Mapping, Sequence
     from typing import Literal
 
 SKILL = SKILL_ROOT.parent / "pr-text" / "SKILL.md"
@@ -23,19 +25,16 @@ _NOT_CHECKED = (
     "PR の文面を textlint で検査できませんでした。送信は止めていません。"
     "利用者への報告に、textlint は未実施と書いてください。"
 )
+_PARTLY_CHECKED = "ほかの検査は、エラーで動きませんでした。"
 _RESEND = "残ったのが誤検知だけなら、同じ文面をそのまま再送すれば通ります。残した指摘と理由は、利用者に伝えてください。"
+_RESEND_AFTER_WORDS = "使わない言葉を直したあとも残れば、もう一度止めます。" + _RESEND
 _SPACE_AFTER_LINK = ("ja-spacing/ja-space-around-link", "リンクの後にスペースを入れません。")
 _BARE_URL_END = re.compile(r"(?<!\]\()(?<![<\[])https?://[^\s<>\]]+$")
-# CodeRabbit が PR の本文に書き足す部分
-BOT_SECTION = re.compile(
-    r"<!-- This is an auto-generated comment: .*?(?:<!-- end of auto-generated comment: .*?-->|\Z)", re.DOTALL
-)
 
 
 def _follows_bare_url(line: str, column: int) -> bool:
-    # column は UTF-16 の単位で 1 から数え、空白の次の文字を指す。
-    before = line.encode("utf-16-le")[: (column - 1) * 2].decode("utf-16-le", errors="ignore")
-    return _BARE_URL_END.search(before.rstrip()) is not None
+    # column は空白の次の文字を指す。
+    return _BARE_URL_END.search(text_before(line, column).rstrip()) is not None
 
 
 def is_exempt(side: str, text: str, message: Message) -> bool:
@@ -45,10 +44,7 @@ def is_exempt(side: str, text: str, message: Message) -> bool:
     lines = text.split("\n")
     if (message.rule_id, message.message) == _SPACE_AFTER_LINK:
         return _follows_bare_url(lines[message.line - 1], message.column)
-    return any(
-        text.count("\n", 0, section.start()) < message.line <= text.count("\n", 0, section.end()) + 1
-        for section in BOT_SECTION.finditer(text)
-    )
+    return in_bot_section(text, message.line)
 
 
 def digest(submissions: Sequence[Submission]) -> str:
@@ -93,6 +89,10 @@ def _named_texts(submissions: Sequence[Submission]) -> list[tuple[str, str, str]
     ]
 
 
+def _format(name: str, message: Message) -> str:
+    return f"{name}:{message.line}:{message.column} [{message.rule_id}] {message.message}"
+
+
 def find_messages(submissions: Sequence[Submission], project_dir: Path, env: Mapping[str, str]) -> list[str]:
     named = _named_texts(submissions)
     if not named:
@@ -100,20 +100,54 @@ def find_messages(submissions: Sequence[Submission], project_dir: Path, env: Map
     documents = [Document(f"{name}.md", text) for name, _side, text in named]
     report = lint_documents(documents, config=choose_file_config(project_dir, env), env=env)
     return [
-        f"{name}:{message.line}:{message.column} [{message.rule_id}] {message.message}"
+        _format(name, message)
         for (name, side, text), result in zip(named, report.results)
         for message in result.messages
         if message.severity in REPORTED_SEVERITIES and not is_exempt(side, text, message)
     ]
 
 
-def _describe(lines: Sequence[str]) -> str:
-    return (
-        f"送ろうとした PR の文面に、textlint の指摘が {len(lines)} 件あります。\n"
-        + "\n".join(lines)
-        + f"\n\npr-text スキル({SKILL})の手順で推敲し、指摘を直してください。"
-        "指摘を消すために内容を削らないでください。"
+def find_word_messages(submissions: Sequence[Submission], env: Mapping[str, str]) -> list[str]:
+    named = _named_texts(submissions)
+    found = find_words([(side, text) for _name, side, text in named], env)
+    return [_format(name, message) for (name, _side, _text), messages in zip(named, found) for message in messages]
+
+
+@dataclass(frozen=True)
+class Findings:
+    words: tuple[str, ...]  # 辞書の言葉。再送でも通さない
+    others: tuple[str, ...]
+    errors: tuple[str, ...]
+
+
+def _attempt(check: Callable[[], list[str]]) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    try:
+        return tuple(check()), ()
+    except (TextlintError, OSError) as error:
+        return (), (str(error),)
+
+
+def inspect(submissions: Sequence[Submission], project_dir: Path, env: Mapping[str, str], *, resent: bool) -> Findings:
+    """辞書とほかのルールを別々に動かす。片方が動かなくても、もう片方の指摘は返す."""
+    words, word_errors = _attempt(lambda: find_word_messages(submissions, env))
+    if resent:
+        return Findings(words, (), word_errors)
+    others, other_errors = _attempt(lambda: find_messages(submissions, project_dir, env))
+    return Findings(words, others, tuple(dict.fromkeys((*word_errors, *other_errors))))
+
+
+def _describe(findings: Findings) -> str:
+    words, others = findings.words, findings.others
+    parts = [f"送ろうとした PR の文面に、textlint の指摘が {len(words) + len(others)} 件あります。"]
+    if words:
+        parts.append(f"使わない言葉が {len(words)} 件あります。\n" + "\n".join(words) + f"\n{HOW_TO_FIX}")
+    if others:
+        head = f"ほかの指摘が {len(others)} 件あります。\n" if words else ""
+        parts.append(head + "\n".join(others))
+    parts.append(
+        f"pr-text スキル({SKILL})の手順で推敲し、指摘を直してください。指摘を消すために内容を削らないでください。"
     )
+    return "\n\n".join(parts)
 
 
 def _unreadable_note(submissions: Sequence[Submission]) -> str:
@@ -154,21 +188,23 @@ def _project_dir(tool_use: PreToolUseInput, env: Mapping[str, str]) -> Path:
 
 def _check(tool_use: PreToolUseInput, submissions: Sequence[Submission], mode: str, env: Mapping[str, str]) -> str:
     note = _unreadable_note(submissions)
-    passing = _context(note) if note else ""
     session_id = tool_use.session_id
     key = digest(submissions)
-    if session_id is not None and already_denied(session_id, key, env):
-        return passing
-    try:
-        lines = find_messages(submissions, _project_dir(tool_use, env), env)
-    except (TextlintError, OSError) as error:
-        return _context(f"{_NOT_CHECKED}\n{error}", note)
-    if not lines:
-        return passing
-    # 記録できなければ再送を見分けられず、誤検知だけの文面を送れなくなるので、止めずに伝える。
-    if mode == "warn" or session_id is None or not remember(session_id, key, env):
-        return _context(_describe(lines), note)
-    return _deny(_describe(lines), _RESEND, note)
+    resent = session_id is not None and already_denied(session_id, key, env)
+    findings = inspect(submissions, _project_dir(tool_use, env), env, resent=resent)
+    errors = "\n".join(findings.errors)
+    if not findings.words and not findings.others:
+        failure = f"{_NOT_CHECKED}\n{errors}" if errors else ""
+        return _context(failure, note) if failure or note else ""
+    failure = f"{_PARTLY_CHECKED}\n{errors}" if errors else ""
+    if mode == "warn":
+        return _context(_describe(findings), failure, note)
+    # 記録できなければ再送を見分けられず、誤検知だけの文面を送れなくなるので、辞書のほかの指摘だけなら止めずに伝える。
+    resendable = bool(findings.others) and session_id is not None and remember(session_id, key, env)
+    if not findings.words and not resendable:
+        return _context(_describe(findings), failure, note)
+    resend = "" if not resendable else _RESEND_AFTER_WORDS if findings.words else _RESEND
+    return _deny(_describe(findings), resend, failure, note)
 
 
 def run(stdin_text: str, env: Mapping[str, str]) -> str:

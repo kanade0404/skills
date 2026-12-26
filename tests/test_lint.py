@@ -47,7 +47,7 @@ def test_format_report(tmp_path: Path) -> None:
 
 
 class TestRun:
-    @pytest.mark.parametrize("args", [[], ["--fix"], ["--dry-run", "a.md"]])
+    @pytest.mark.parametrize("args", [[], ["--fix"], ["--dry-run", "a.md"], ["--pr", "--fix", "a.md"]])
     def test_usage(self, tmp_path: Path, args: list[str]) -> None:
         assert lint.run(args, {}, tmp_path) == 2
 
@@ -76,6 +76,17 @@ class TestRun:
     def test_clean(self, tmp_path: Path, real_env: dict[str, str]) -> None:
         _ = write(tmp_path, "a.md", CLEAN)
         assert lint.run(["a.md"], real_env, tmp_path) == 0
+
+    def test_pr_words(self, tmp_path: Path, real_env: dict[str, str], capsys: pytest.CaptureFixture[str]) -> None:
+        _ = write(tmp_path, "a.md", "設定を変更することができる。定義の写しを置く。\n")
+        _ = write(tmp_path, "b.md", CLEAN)
+        _ = write(tmp_path, ".textlintrc.json", '{"rules": {"prh": {"rulePaths": ["x.yml"]}}}')
+        assert lint.run(["a.md", "b.md"], real_env, tmp_path) == 0
+        assert capsys.readouterr().out == "同梱にないため無視した設定: prh\n"
+        assert lint.run(["--pr", "a.md", "b.md"], real_env, tmp_path) == 1
+        assert capsys.readouterr().out == (
+            "a.md:1:18  error  写し => 同梱・取り込み  prh\n同梱にないため無視した設定: prh\n"
+        )
 
     def test_fix_writes(self, tmp_path: Path, real_env: dict[str, str]) -> None:
         path = write(tmp_path, "a.md", FIXABLE)

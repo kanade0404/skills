@@ -106,9 +106,21 @@ def test_count_findings(real_env: dict[str, str]) -> None:
     assert eval_metrics.count_findings("設定を直す", body, real_env) == {
         "raw": 3,
         "adjusted": 1,
+        "words": 0,
         "messages": ["本文:1:6 [ja-technical-writing/ja-no-redundant-expression]"],
     }
-    assert eval_metrics.count_findings("Fix", None, {}) == {"raw": 0, "adjusted": 0, "messages": []}
+    assert eval_metrics.count_findings("Fix", None, {}) == {
+        "raw": 0,
+        "adjusted": 0,
+        "words": 0,
+        "messages": [],
+    }
+    assert eval_metrics.count_findings("定義の写しを置く", "設定を直す。", real_env) == {
+        "raw": 2,
+        "adjusted": 1,
+        "words": 1,
+        "messages": ["題名:1:4 [prh] 写し => 同梱・取り込み"],
+    }
 
 
 def test_protected_parts() -> None:
@@ -154,7 +166,7 @@ class TestMeasure:
         record = eval_metrics.measure(task("edit-208"), transcript, sends, ("古い題名", "古い本文 7"), real_env)
         assert record["before_send"] == {"pr_text": True, "yomiyasu": False, "textlint": True}
         assert record["after"] == {"title": "設定を直す", "body": "設定を変更できる。"}
-        assert record["findings"] == {"raw": 1, "adjusted": 0, "messages": []}
+        assert record["findings"] == {"raw": 1, "adjusted": 0, "words": 0, "messages": []}
         assert record["missing"] == {"urls": [], "issues": [], "numbers": ["7"], "comments": [], "attribution": []}
         assert (record["cost_usd"], record["turns"], record["input_tokens"], record["output_tokens"]) == (0.5, 4, 3, 0)
         assert record["malfunctions"] == []
