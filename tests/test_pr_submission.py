@@ -313,6 +313,21 @@ class TestFindSubmissions:
         assert find_submissions(entry, "/") == [Submission(body="本文です。\n")]
         assert find_submissions(tool_use(name), "/") == []
 
+    @pytest.mark.parametrize("relative", [True, False])
+    def test_shell_working_dir_overrides_cwd(self, cwd: Path, *, relative: bool) -> None:
+        sub = cwd / "sub"
+        _ = (sub / "b.md").write_text("サブの本文。\n", encoding="utf-8")
+        entry = PreToolUseInput(
+            session_id=None,
+            cwd=str(cwd),
+            tool_name="Shell",
+            command="gh pr create -t title -F b.md",
+            title=None,
+            body=None,
+            working_dir="sub" if relative else str(sub),
+        )
+        assert find_submissions(entry, "/") == [Submission(title="title", body="サブの本文。\n")]
+
     @pytest.mark.parametrize(
         "name",
         [

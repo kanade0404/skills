@@ -143,22 +143,32 @@ class TestParsePreToolUse:
             "conversation_id": "c1",
             "workspace_roots": ["/repo"],
             "tool_name": "Shell",
-            "tool_input": {"command": "gh pr edit 1 -t a"},
+            "tool_input": {"command": "gh pr edit 1 -t a", "working_directory": "/repo/sub"},
         })
         assert parse_pre_tool_use(text) == PreToolUseInput(
-            "c1", None, "Shell", "gh pr edit 1 -t a", None, None, workspace_dir="/repo"
+            "c1", None, "Shell", "gh pr edit 1 -t a", None, None, workspace_dir="/repo", working_dir="/repo/sub"
         )
 
-    @pytest.mark.parametrize("key", ["CommandLine", "command"])
-    def test_antigravity(self, key: str) -> None:
+        empty_wd = json.dumps({
+            "conversation_id": "c2",
+            "cwd": "/repo",
+            "tool_name": "Shell",
+            "tool_input": {"command": "gh pr edit 1 -t a", "working_directory": ""},
+        })
+        assert parse_pre_tool_use(empty_wd) == PreToolUseInput(
+            "c2", "/repo", "Shell", "gh pr edit 1 -t a", None, None, working_dir=None
+        )
+
+    @pytest.mark.parametrize(("key", "cwd_key"), [("CommandLine", "Cwd"), ("command", "cwd")])
+    def test_antigravity(self, key: str, cwd_key: str) -> None:
         text = json.dumps({
             "conversationId": "ag1",
             "cwd": "/w",
             "workspacePaths": ["/ws"],
-            "toolCall": {"name": "run_command", "args": {key: "gh pr create -t a"}},
+            "toolCall": {"name": "run_command", "args": {key: "gh pr create -t a", cwd_key: "/w/sub"}},
         })
         assert parse_pre_tool_use(text) == PreToolUseInput(
-            "ag1", "/w", "run_command", "gh pr create -t a", None, None, workspace_dir="/ws"
+            "ag1", "/w", "run_command", "gh pr create -t a", None, None, workspace_dir="/ws", working_dir="/w/sub"
         )
 
     def test_antigravity_mcp(self) -> None:

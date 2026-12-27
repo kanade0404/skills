@@ -510,6 +510,23 @@ class TestMultiHost:
         })
         assert not pre_pr.run(fail_open_stdin, {**env, "CURSOR_PROJECT_DIR": str(tmp_path)}, host="cursor")
 
+    def test_cursor_shell_working_directory(self, tmp_path: Path, env: dict[str, str]) -> None:
+        sub = tmp_path / "sub"
+        sub.mkdir()
+        _ = (tmp_path / "b.md").write_text("問題のない本文です。\n", encoding="utf-8")
+        _ = (sub / "b.md").write_text(f"{BAD}\n", encoding="utf-8")
+        stdin = json.dumps({
+            "conversation_id": "c-wd",
+            "cwd": str(tmp_path),
+            "workspace_roots": [str(tmp_path)],
+            "tool_name": "Shell",
+            "tool_input": {"command": "gh pr create -t x -F b.md", "working_directory": str(sub)},
+        })
+        denied = parse_object(pre_pr.run(stdin, env, host="cursor"))
+        assert denied is not None
+        assert string(denied, "permission") == "deny"
+        assert "本文:1:6" in (string(denied, "agent_message") or "")
+
     def test_antigravity_deny_and_non_blocking_empty(self, tmp_path: Path, env: dict[str, str]) -> None:
         stdin = json.dumps({
             "conversationId": "ag1",

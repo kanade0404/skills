@@ -12,6 +12,8 @@ ROOT = Path(__file__).resolve().parent.parent
 PLUGIN_DIRS = sorted(path.parent.parent for path in ROOT.glob("plugins/*/.claude-plugin/plugin.json"))
 # 上流を参照する外部プラグイン。Cursor には上流が別の版を配っているので、Cursor の marketplace には載せない。
 NOT_IN_CURSOR = frozenset({"pstack"})
+# Claude Code 専用のフック(compact の引き継ぎ)を持つプラグイン。他ホスト向けのフックは持たない。
+CLAUDE_ONLY_HOOKS = frozenset({"productivity"})
 
 
 class Strict(BaseModel):
@@ -147,6 +149,10 @@ def assert_valid_json_object(path: Path) -> None:
     assert parse_object(path.read_text(encoding="utf-8")) is not None
 
 
+def has_cross_host_hooks(directory: Path) -> bool:
+    return (directory / "hooks" / "hooks.json").is_file() and directory.name not in CLAUDE_ONLY_HOOKS
+
+
 @pytest.mark.parametrize("directory", PLUGIN_DIRS, ids=[path.name for path in PLUGIN_DIRS])
 def test_cursor_manifest_matches_claude(directory: Path) -> None:
     claude = read(directory / ".claude-plugin" / "plugin.json", ClaudePlugin)
@@ -154,7 +160,7 @@ def test_cursor_manifest_matches_claude(directory: Path) -> None:
     shared = set(PluginInfo.model_fields)
     assert cursor.model_dump(include=shared) == claude.model_dump(include=shared)
     assert cursor.skills == "./skills/"
-    if (directory / "hooks" / "hooks.json").is_file():
+    if has_cross_host_hooks(directory):
         assert cursor.hooks == "./hooks/cursor/hooks.json"
         assert_valid_json_object(directory / cursor.hooks)
     else:
@@ -171,7 +177,7 @@ def test_codex_manifest_matches_claude(directory: Path) -> None:
     assert codex.interface.display_name == claude.display_name
     assert codex.interface.short_description
     assert codex.interface.category
-    if (directory / "hooks" / "hooks.json").is_file():
+    if has_cross_host_hooks(directory):
         assert codex.hooks == "./hooks/codex/hooks.json"
         assert_valid_json_object(directory / codex.hooks)
     else:
@@ -184,10 +190,15 @@ def test_antigravity_manifest_matches_claude(directory: Path) -> None:
     antigravity = read(directory / ".antigravity-plugin" / "plugin.json", AntigravityPlugin)
     shared = set(PluginInfo.model_fields)
     assert antigravity.model_dump(include=shared) == claude.model_dump(include=shared)
-    if (directory / "hooks" / "hooks.json").is_file():
+    if has_cross_host_hooks(directory):
         assert_valid_json_object(directory / "hooks.json")
     else:
         assert not (directory / "hooks.json").exists()
+
+
+def test_claude_only_hooks_have_claude_hooks() -> None:
+    with_hooks = {path.name for path in PLUGIN_DIRS if (path / "hooks" / "hooks.json").is_file()}
+    assert with_hooks >= CLAUDE_ONLY_HOOKS
 
 
 def test_claude_marketplace_lists_every_local_plugin() -> None:

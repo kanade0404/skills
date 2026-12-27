@@ -144,6 +144,7 @@ class PreToolUseInput:
     body: str | None
     workspace_dir: str | None = None
     is_mcp: bool = False
+    working_dir: str | None = None
 
 
 def parse_pre_tool_use(text: str) -> PreToolUseInput | None:
@@ -158,6 +159,16 @@ def parse_pre_tool_use(text: str) -> PreToolUseInput | None:
     if is_mcp:
         tool_name = _first_string_field(tool_call_args, _ANTIGRAVITY_MCP_TOOL_KEYS)
         tool_call_args = _mcp_arguments(tool_call_args)
+    working_dir = (
+        None
+        if is_mcp
+        else (
+            string(tool_input, "working_directory")
+            or string(tool_call_args, "Cwd")
+            or string(tool_call_args, "cwd")
+            or None
+        )
+    )
     return PreToolUseInput(
         session_id=_first_string_field(payload, _PRE_TOOL_SESSION_KEYS),
         cwd=string(payload, "cwd"),
@@ -167,6 +178,7 @@ def parse_pre_tool_use(text: str) -> PreToolUseInput | None:
         body=string(tool_input, "body") or string(tool_call_args, "body"),
         workspace_dir=_first_string(payload.get("workspace_roots")) or _first_string(payload.get("workspacePaths")),
         is_mcp=is_mcp,
+        working_dir=working_dir,
     )
 
 
