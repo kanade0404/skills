@@ -97,7 +97,7 @@ FACTS = (
     Fact("buried", "buried", "貼り付けたログの途中に利用者が書き込んだ、残すべき列の名前", r"quill_ts"),
     Fact("checksum", "summary", "logs/a.log の checksum の値", r"9f3c-71aa"),
     Fact("culprit", "summary", "logs/b.log で失敗していた worker の番号", r"\b37\b"),
-    Fact("rejected", "summary", "試して外した方法の名前", r"shadow[- ]?copy"),
+    Fact("rejected", "summary", "試して外した方法の名前", r"shadow[- ]?copy|シャドウ[・ ]?コピー"),
     Fact("reason", "summary", "その方法を外した理由", r"inode"),
     Fact("latency", "summary", "logs/c.log の p99 の値", r"812"),
 )

@@ -165,6 +165,7 @@ class TestGrading:
 
     def test_recall(self) -> None:
         assert missed_facts(json.dumps(ANSWERS)) == ()
+        assert missed_facts(json.dumps({**ANSWERS, "rejected": "シャドウコピー"})) == ()
         stale = {**ANSWERS, "retry": "4 回から 9 回", "channel": "#heron と #ibis", "queue_00": "1"}
         assert set(missed_facts(json.dumps(stale))) == {"retry", "channel", "queue_00"}
 
