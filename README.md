@@ -135,8 +135,10 @@ PreToolUse は、`gh pr create`、`gh pr edit`、`gh api` での `pulls` への 
 作業を進めるためのスキルをまとめたプラグイン。
 
 - `handoff`: 今の会話を、次のエージェントが引き継ぐための文書にまとめる（[mattpocock/skills](https://github.com/mattpocock/skills/tree/main/skills/productivity/handoff)の写し）。Claude Code では `/productivity:handoff [次のセッションでやること]` で呼ぶ。pstack の Pause safely は実行中の作業をコミットして止め、Session pickup はその記録から再開する。`handoff` は、コミットせずに文書だけを作りたいときに使う
-- `coderabbit-review-gate`: PR に push したあと、READY になるまで CodeRabbit の指摘に対応する。CI とスレッドの一般的な扱いは pstack の Babysit に従い、CodeRabbit 固有の部分を足す。Babysit が報告して止まる conflict は、base ブランチを merge で取り込んで解消する。判定は `scripts/coderabbit_gate.py` が受け持つ。CodeRabbit のレビューが head に届いたか、未解決のスレッドとレビュー本文にだけある指摘が残っていないか、CI が通ったかを見る。判定スクリプトは `gh` と Python 3.9 以上で動く
+- `coderabbit-review-gate`: PR に push したあと、READY になるまで CodeRabbit の指摘に対応する。CI とスレッドの一般的な扱いは pstack の Babysit に従い、CodeRabbit 固有の部分を足す。CodeRabbit のスレッドはエージェントが解決せず、残ったものは利用者に報告する。Babysit が報告して止まる conflict は、base ブランチを merge で取り込んで解消する。判定は `scripts/coderabbit_gate.py` が受け持つ。CodeRabbit のレビューが head に届いたか、未解決のスレッドとレビュー本文にだけある指摘が残っていないか、CI が通ったかを見る。判定スクリプトは `gh` と Python 3.9 以上で動く
 - `review-learning`: レビューの指摘を `harness/review-learnings.jsonl` に追記して、種類ごとに数える。2 回起きた種類と CodeRabbit が見逃した種類は、ast-grep の規則や CodeRabbit の `path_instructions` に昇格させる。どの仕組みで強制するかは pstack の `correct` に従う。集計は `scripts/review_learning.py` が受け持つ。規則と強制する仕組みの対応表は `harness/review-rules.md` にある
+
+Claude Code では、compact のたびに、ユーザーの発言の原文を元の会話の記録から文脈に入れ直し、決定の理由や正確な値を要約に残すよう指示する。切り替えは `COMPACT_HANDOFF`（プラグイン設定の `compact_handoff`）で、`0`・`false`・`no`・`off` のどれかにすると何もしない。
 
 ## pstack
 
@@ -207,6 +209,12 @@ ruff と oxlint で外したルールは、それぞれ `pyproject.toml` と `.o
 
 ```
 tools/pr_text_eval/run.sh --id first --model sonnet --runs 5
+```
+
+compact をまたぐ引き継ぎの効果は、`tools/compact_handoff_eval/run.sh` で測る。ログイン済みの Claude Code をヘッドレスで動かし、本物の compact を何度も起こしてから、ハーネスの有無で、会話の内容の再現率と指示を守った作業を比べる。結果は `.verify-evidence/compact-handoff/` に残る。
+
+```
+tools/compact_handoff_eval/run.sh --id first
 ```
 
 PR のチェックは、`.github/workflows/automerge-gate.yml` の[pkgdeps/automerge-gate](https://github.com/pkgdeps/automerge-gate)で 1 つのチェック `automerge-gate/all-passed` にまとめる。リポジトリが公開でフォークからの PR を受けるので、public モードで動かす。CodeRabbit のチェックはレビューしなくても skipped や neutral で通るので集約から除き、レビューの確認は productivity の `coderabbit-review-gate` で行う。コメントで動く `claude.yml` もコミットの検査ではないので除いている。

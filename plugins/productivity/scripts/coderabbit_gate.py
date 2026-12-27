@@ -32,6 +32,16 @@ CLOSED = "CLOSED"
 EXIT_CODES = {READY: 0, WAITING: 3, ACTION_NEEDED: 4, BLOCKED: 5, CLOSED: 6}
 EXIT_ERROR = 1
 
+# 未解決のスレッドの状態。CodeRabbit のスレッドはエージェントが解決しないので、待つものと残ったものを分ける。
+NEEDS_ACTION = "needs_action"
+AWAITING_CODERABBIT = "awaiting_coderabbit"
+LEFT_OPEN = "left_open"
+THREAD_REASONS = {
+    NEEDS_ACTION: "対応していないレビュースレッド",
+    AWAITING_CODERABBIT: "CodeRabbit の反応を待っているスレッド",
+    LEFT_OPEN: "CodeRabbit が開いたままにしたスレッド",
+}
+
 GATE_CHECK = "automerge-gate/all-passed"
 GATE_APP = "github-actions"
 # CodeRabbit は完全に一致する名前だけで見分ける。前方一致だと coderabbitai-evil のような別のアカウントを通してしまう。
@@ -101,7 +111,9 @@ query($owner: String!, $name: String!, $number: Int!, $after: String) {
         pageInfo { hasNextPage endCursor }
         nodes {
           id isResolved isOutdated path line originalLine
-          first: comments(first: 1) { nodes { databaseId author { login __typename } authorAssociation body url } }
+          first: comments(first: 1) {
+            nodes { databaseId author { login __typename } authorAssociation body url originalCommit { oid } }
+          }
           last: comments(last: 1) { nodes { databaseId author { login __typename } authorAssociation body } }
         }
       }
@@ -551,7 +563,21 @@ def evaluate_coderabbit(snapshot: Snapshot, findings: Findings) -> dict[str, obj
     }
 
 
-def unresolved_threads(snapshot: Snapshot) -> list[dict[str, object]]:
+def thread_state(first: dict[str, object], last: dict[str, object], head: str, *, reviewed_head: bool) -> str:
+    if not is_coderabbit(first):
+        return NEEDS_ACTION
+    if is_trusted(last):
+        return AWAITING_CODERABBIT
+    if not is_coderabbit(last):
+        return NEEDS_ACTION
+    # 本文の ✅ や isOutdated は直った印にならないので、指摘のあとに push があったかだけを見る。
+    original = text(dig(first, "originalCommit", "oid"))
+    if original and original != head:
+        return LEFT_OPEN if reviewed_head else AWAITING_CODERABBIT
+    return NEEDS_ACTION if first.get("databaseId") == last.get("databaseId") else LEFT_OPEN
+
+
+def unresolved_threads(snapshot: Snapshot, *, reviewed_head: bool) -> list[dict[str, object]]:
     threads: list[dict[str, object]] = []
     for item in snapshot.threads:
         thread = as_dict(item)
@@ -561,6 +587,7 @@ def unresolved_threads(snapshot: Snapshot) -> list[dict[str, object]]:
         last = as_dict(next(iter(as_list(dig(thread, "last", "nodes"))), None))
         threads.append({
             "thread_id": text(thread.get("id")),
+            "state": thread_state(first, last, snapshot.head, reviewed_head=reviewed_head),
             "comment_id": integer(first.get("databaseId")),
             "author": login(first),
             "last_author": login(last),
@@ -685,29 +712,34 @@ def evaluate_merge(snapshot: Snapshot, findings: Findings) -> None:
         findings.waiting.append(f"GitHub が merge できるかを計算している({mergeable or 'UNKNOWN'})")
 
 
-def decide(findings: Findings, threads: list[dict[str, object]], body_findings: list[dict[str, object]]) -> str:
+def decide(findings: Findings, thread_states: list[str], body_findings: list[dict[str, object]]) -> str:
     if findings.blocked:
         return BLOCKED
-    if threads or body_findings:
+    if NEEDS_ACTION in thread_states or body_findings:
         return ACTION_NEEDED
-    if findings.waiting:
+    if findings.waiting or AWAITING_CODERABBIT in thread_states:
         return WAITING
-    return READY
+    # 残りは left_open だけ。CI やほかのスレッドを待ち切ってから返す。
+    return ACTION_NEEDED if thread_states else READY
 
 
 def evaluate(snapshot: Snapshot, target: Target, *, allow_no_ci: bool = False) -> dict[str, object]:
     findings = Findings()
     coderabbit = evaluate_coderabbit(snapshot, findings)
     ci = evaluate_ci(snapshot, findings, allow_no_ci=allow_no_ci)
-    threads = unresolved_threads(snapshot)
+    threads = unresolved_threads(snapshot, reviewed_head=coderabbit["reviewed_head"] is True)
+    thread_states = [text(thread["state"]) for thread in threads]
     body_findings, addressed = evaluate_body_findings(snapshot)
     state = text(snapshot.pull.get("state"))
     if state == "OPEN":
         evaluate_merge(snapshot, findings)
-    verdict = decide(findings, threads, body_findings)
+    verdict = decide(findings, thread_states, body_findings)
     reasons = [*findings.blocked, *findings.waiting]
-    if threads:
-        reasons.append(f"未解決のレビュースレッドが {len(threads)} 件ある")
+    reasons += [
+        f"{label}が {thread_states.count(state)} 件ある"
+        for state, label in THREAD_REASONS.items()
+        if state in thread_states
+    ]
     if body_findings:
         reasons.append(f"答えていないレビュー本文の指摘が {len(body_findings)} 件ある")
     result: dict[str, object] = {"verdict": verdict}
