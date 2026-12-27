@@ -56,9 +56,17 @@ class CodexInterface(Strict):
     category: str
 
 
+class EmptyCodexHooks(Strict):
+    hooks: dict[str, object] = Field(max_length=0)
+
+
+# pydantic は Python 3.9 で注釈の `|` を評価できない。
+CodexHooks = Union[str, EmptyCodexHooks]
+
+
 class CodexPlugin(BasePluginInfo):
     skills: str
-    hooks: Optional[str] = None  # ruff: ignore[non-pep604-annotation-optional]
+    hooks: Optional[CodexHooks] = None  # ruff: ignore[non-pep604-annotation-optional]
     interface: CodexInterface
 
 
@@ -178,8 +186,12 @@ def test_codex_manifest_matches_claude(directory: Path) -> None:
     assert codex.interface.short_description
     assert codex.interface.category
     if has_cross_host_hooks(directory):
-        assert codex.hooks == "./hooks/codex/hooks.json"
-        assert_valid_json_object(directory / codex.hooks)
+        expected = "./hooks/codex/hooks.json"
+        assert codex.hooks == expected
+        assert_valid_json_object(directory / expected)
+    elif (directory / "hooks" / "hooks.json").is_file():
+        # Codex は hooks 省略時に hooks/hooks.json を既定で読むため、空のインライン定義で無効化する。
+        assert codex.hooks == EmptyCodexHooks(hooks={})
     else:
         assert codex.hooks is None
 

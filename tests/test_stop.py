@@ -120,21 +120,6 @@ class TestRun:
                 {"TEXTLINT_STOP_MODE": "block"},
                 "cursor",
             ),
-            (
-                json.dumps({"terminationReason": "NO_TOOL_CALL", "continuationActive": False}),
-                {},
-                "antigravity",
-            ),
-            (
-                json.dumps({"terminationReason": "NO_TOOL_CALL", "continuationActive": True}),
-                {"TEXTLINT_STOP_MODE": "block"},
-                "antigravity",
-            ),
-            (
-                json.dumps({"terminationReason": "USER_CANCELED", "continuationActive": False}),
-                {"TEXTLINT_STOP_MODE": "block"},
-                "antigravity",
-            ),
         ],
     )
     def test_skips(self, stdin: str, env: dict[str, str], host: Host) -> None:
@@ -206,6 +191,45 @@ class TestRun:
         omitted_reason = json.dumps({"transcriptPath": str(transcript), "continuationActive": False})
         stdout_omitted, _stderr = stop.run(omitted_reason, env, host="antigravity")
         assert '"decision": "continue"' in stdout_omitted
+
+    def test_antigravity_skips(self, tmp_path: Path, real_env: dict[str, str]) -> None:
+        transcript = tmp_path / "transcript.jsonl"
+        lines = [
+            json.dumps({"type": "USER_INPUT", "content": "紹介文を書いて"}),
+            json.dumps({"type": "PLANNER_RESPONSE", "content": AI_LIKE}),
+        ]
+        _ = transcript.write_text("\n".join(lines), encoding="utf-8")
+        block_env = {**real_env, "TEXTLINT_STOP_MODE": "block"}
+
+        control = json.dumps({
+            "transcriptPath": str(transcript),
+            "terminationReason": "NO_TOOL_CALL",
+            "continuationActive": False,
+        })
+        control_stdout, _stderr = stop.run(control, block_env, host="antigravity")
+        control_output = parse_object(control_stdout)
+        assert control_output is not None
+        assert control_output["decision"] == "continue"
+
+        assert stop.run(control, real_env, host="antigravity") == ("", "")
+        assert stop.run(
+            json.dumps({
+                "transcriptPath": str(transcript),
+                "terminationReason": "NO_TOOL_CALL",
+                "continuationActive": True,
+            }),
+            block_env,
+            host="antigravity",
+        ) == ("", "")
+        assert stop.run(
+            json.dumps({
+                "transcriptPath": str(transcript),
+                "terminationReason": "USER_CANCELED",
+                "continuationActive": False,
+            }),
+            block_env,
+            host="antigravity",
+        ) == ("", "")
 
 
 def test_main(capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
