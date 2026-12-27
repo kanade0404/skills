@@ -212,15 +212,14 @@ def _unreadable_note(sides: str, *, denied: bool) -> str:
     )
 
 
+_SILENT_WARN_HOSTS = frozenset({"cursor", "antigravity"})
+
+
 def _context(*notes: str, host: Host) -> str:
-    if host == "antigravity":
+    if host in _SILENT_WARN_HOSTS:
         return ""
     text = "\n\n".join(note for note in notes if note)
-    output: PreToolUsePayload = (
-        {"permission": "allow", "agent_message": text}
-        if host == "cursor"
-        else {"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": text}}
-    )
+    output: PreToolUsePayload = {"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": text}}
     return json.dumps(output, ensure_ascii=False)
 
 
@@ -288,7 +287,7 @@ def _check(
 def run(stdin_text: str, env: Mapping[str, str], host: Host = "claude") -> str:
     mode = env.get("TEXTLINT_PR_MODE") or env.get("CLAUDE_PLUGIN_OPTION_PR_MODE") or "block"
     tool_use = parse_pre_tool_use(stdin_text)
-    if mode == "off" or (mode == "warn" and host == "antigravity") or tool_use is None:
+    if mode == "off" or (mode == "warn" and host in _SILENT_WARN_HOSTS) or tool_use is None:
         return ""
     submissions = find_submissions(tool_use, env.get("HOME") or str(Path.home()))
     return _check(tool_use, submissions, mode, env, host=host) if submissions else ""

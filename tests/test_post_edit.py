@@ -215,6 +215,24 @@ class TestRun:
         clean_stdin = json.dumps({"workspacePaths": [str(tmp_path)], "toolCall": {"args": {"TargetFile": "clean.md"}}})
         assert post_edit.run(clean_stdin, real_env, host="antigravity") == ("", "")
 
+    @pytest.mark.parametrize("error", ["target not found", {"message": "edit failed"}])
+    def test_antigravity_skips_failed_tool_call(self, tmp_path: Path, real_env: dict[str, str], error: object) -> None:
+        _ = (tmp_path / "a.md").write_text(AI_LIKE, encoding="utf-8")
+        failed_stdin = json.dumps({
+            "cwd": str(tmp_path),
+            "toolCall": {"args": {"Path": str(tmp_path / "a.md")}},
+            "error": error,
+        })
+        assert post_edit.run(failed_stdin, real_env, host="antigravity") == ("", "")
+
+        empty_error_stdin = json.dumps({
+            "cwd": str(tmp_path),
+            "toolCall": {"args": {"Path": str(tmp_path / "a.md")}},
+            "error": "",
+        })
+        stdout, _stderr = post_edit.run(empty_error_stdin, real_env, host="antigravity")
+        assert "overwriteResult" in stdout
+
 
 def test_main(capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sys, "argv", ["post_edit.py"])

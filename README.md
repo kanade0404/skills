@@ -107,14 +107,14 @@ Claude Code・Codex・Cursor・Antigravity の 4 つでフックが動く。設�
 | PreToolUse | PR の題名と本文を、送る前に検査する。指摘があれば送信を止める | `TEXTLINT_PR_MODE`（`pr_mode`）: `block`・`warn`・`off` |
 | Stop | ターンの最後の答えを検査する。既定では利用者にだけ表示する | `TEXTLINT_STOP_MODE`（`stop_mode`）: `notify`・`block`・`off` |
 
-括弧の中は Claude Code のプラグイン設定（`userConfig`）の名前。Codex・Cursor・Antigravity では環境変数を使う。かなを含まない本文は検査しない。規約は数百トークンで、セッションの開始、`/clear`、compact のたびに 1 回だけ入る。
+括弧の中は Claude Code のプラグイン設定（`userConfig`）の名前。Codex・Cursor・Antigravity では環境変数を使う。かなを含まない本文は検査しない。規約は数百トークン。Claude Code と Codex ではセッション開始・`/clear`・compact のたびに、Cursor ではセッション開始時に、Antigravity では新しい会話の開始時に 1 回入る。
 
 PreToolUse は、`gh pr create`、`gh pr edit`、`gh api` での `pulls` への POST と PATCH を検査する。MCP ツールは `create_pull_request` と `update_pull_request` を検査する。GraphQL での送信と、`bash -c` やスクリプトの中からの送信は見つけられない。見るのは送る文面だけなので、本文だけを編集するとき、今の題名に残る言葉は指摘しない。止めたあとに同じ文面を同じセッションで再送すると、誤検知とみなして通す。ただし、辞書 `config/pr-words.yml` にある使わない言葉は、再送しても止める。変数や `--fill` を使うなどして送られる中身を読めないときは、一度止めて、読める形での送り直しを求める。同じコマンドをもう一度送れば、検査していないと伝えて通す。textlint を動かせないときも、そう伝えて通す。
 
 エージェントごとの違いをまとめる。
 
 - Cursor のイベント名は `sessionStart`・`preToolUse`・`postToolUse`・`stop` を使う
-- `PreToolUse` の対象シェルツールは、Claude Code と Codex が `Bash`、Cursor が `Shell`、Antigravity が `run_command` になる。Cursor は `permission`（`deny` または `allow`）と `agent_message` を返す。Antigravity は送信を止める場合、`decision: "deny"` および `reason` を返す。止めずに文脈だけを渡す仕組みがないため、`warn` モードや非ブロッキングの通知では何も出さない
+- `PreToolUse` は 4 つすべてのエージェントで、シェルコマンドと GitHub MCP の PR ツール（`create_pull_request`・`update_pull_request`）の両方を検査する。対象シェルツールは Claude Code と Codex が `Bash`、Cursor が `Shell`、Antigravity が `run_command` になる。送信を止めるとき、Cursor は `permission: "deny"` と `agent_message`、Antigravity は `decision: "deny"` と `reason` を返す。Cursor と Antigravity は `allow` 時に追加文脈を返せないため、`block` モードで送信を止めるときだけ動き、`warn` モードや送信を止めない通知では何も出さない
 - `PostToolUse` は、Claude Code と Codex なら `block` モードで修正を求め、`warn` モードなら文脈へ渡す。Cursor の `postToolUse` は `additional_context` を返す。Antigravity の `PostToolUse` は、指摘があるときだけ `overwriteResult` でツール結果を置き換える。Cursor・Antigravity では `block` と `warn` の差はない
 - Claude Code と Codex の `Stop` は、既定（`notify`）で利用者だけに表示し、`block` モードなら 1 回まで書き直させる。Cursor と Antigravity には利用者だけの通知がない。そのため `notify` モードでは何も出さず、`block` モードのときだけ 1 回まで再応答を促す
 

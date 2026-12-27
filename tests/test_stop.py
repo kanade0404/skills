@@ -237,7 +237,7 @@ def test_hook_configs_wire_stop() -> None:
     cursor_hooks = as_object(cursor["hooks"])
     assert cursor_hooks is not None
     assert string(objects(cursor_hooks["stop"])[0], "command") == (
-        "python3 -B ./skills/textlint/scripts/stop.py --host cursor"
+        'python3 -B "${CURSOR_PLUGIN_ROOT}/skills/textlint/scripts/stop.py" --host cursor'
     )
 
     antigravity = parse_object((PLUGIN_DIR / "hooks.json").read_text(encoding="utf-8"))

@@ -9,7 +9,7 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "^(run_command|mcp__.+__(create|update)_pull_request)$",
+        "matcher": "^(run_command|call_mcp_tool|(mcp__.+__|mcp_[^_].*_)(create|update)_pull_request)$",
         "hooks": [
           {
             "type": "command",

@@ -9,7 +9,7 @@
     ],
     "preToolUse": [
       {
-        "matcher": "^(Shell|mcp__.+__(create|update)_pull_request)$",
+        "matcher": "^(Shell|(MCP:|mcp__.+__)(create|update)_pull_request)$",
         "command": "python3 -B ./skills/textlint/scripts/pre_pr.py --host cursor",
         "timeout": 120
       }
@@ -23,7 +23,7 @@
     ],
     "stop": [
       {
-        "command": "python3 -B ./skills/textlint/scripts/stop.py --host cursor",
+        "command": "python3 -B \"${CURSOR_PLUGIN_ROOT}/skills/textlint/scripts/stop.py\" --host cursor",
         "timeout": 60
       }
     ]

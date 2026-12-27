@@ -109,7 +109,7 @@ def _documents(tool_use: ToolUseInput, project_dir: Path) -> list[Document]:
 def run(stdin_text: str, env: Mapping[str, str], host: Host = "claude") -> tuple[str, str]:
     mode = env.get("TEXTLINT_HOOK_MODE") or env.get("CLAUDE_PLUGIN_OPTION_HOOK_MODE") or "block"
     tool_use = parse_tool_use(stdin_text)
-    if mode == "off" or tool_use is None:
+    if mode == "off" or tool_use is None or tool_use.has_error:
         return _NOTHING
     project_dir = _project_dir(tool_use, env, host)
     documents = _documents(tool_use, project_dir)

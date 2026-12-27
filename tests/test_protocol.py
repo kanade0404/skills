@@ -102,6 +102,23 @@ class TestParseToolUse:
         text = json.dumps({"cwd": "/w", "workspacePaths": ["/ws"], "toolCall": {"args": {key: "/w/a.md"}}})
         assert parse_tool_use(text) == ToolUseInput(cwd="/w", file_path="/w/a.md", command=None, workspace_dir="/ws")
 
+    @pytest.mark.parametrize(
+        ("error", "expected"),
+        [
+            ("exit status 1", True),
+            ({"message": "failed"}, True),
+            (True, True),
+            ("", False),
+            ("   ", False),
+            ({}, False),
+            (False, False),
+            (None, False),
+        ],
+    )
+    def test_antigravity_error_field(self, error: object, *, expected: bool) -> None:
+        text = json.dumps({"cwd": "/w", "toolCall": {"args": {"Path": "/w/a.md"}}, "error": error})
+        assert parse_tool_use(text) == ToolUseInput(cwd="/w", file_path="/w/a.md", command=None, has_error=expected)
+
     def test_malformed_fields(self) -> None:
         text = json.dumps({"cwd": 1, "tool_input": {"file_path": 1, "command": 1}, "toolCall": "bad"})
         assert parse_tool_use(text) == ToolUseInput(cwd=None, file_path=None, command=None)
@@ -148,13 +165,47 @@ class TestParsePreToolUse:
         text = json.dumps({
             "conversationId": "ag2",
             "toolCall": {
-                "name": "mcp__github__create_pull_request",
+                "name": "mcp_github_create_pull_request",
                 "args": {"title": "題名", "body": "本文"},
             },
         })
         assert parse_pre_tool_use(text) == PreToolUseInput(
-            "ag2", None, "mcp__github__create_pull_request", None, "題名", "本文"
+            "ag2", None, "mcp_github_create_pull_request", None, "題名", "本文"
         )
+
+    @pytest.mark.parametrize(
+        ("tool_key", "args_key", "raw_args"),
+        [
+            ("ToolName", "Arguments", {"title": "題名", "body": "本文"}),
+            ("ToolName", "Arguments", json.dumps({"title": "題名", "body": "本文"})),
+            ("toolName", "arguments", {"title": "題名", "body": "本文"}),
+            ("toolName", "arguments", json.dumps({"title": "題名", "body": "本文"})),
+        ],
+    )
+    def test_antigravity_call_mcp_tool(self, tool_key: str, args_key: str, raw_args: object) -> None:
+        text = json.dumps({
+            "conversationId": "ag3",
+            "toolCall": {
+                "name": "call_mcp_tool",
+                "args": {"ServerName": "github", tool_key: "create_pull_request", args_key: raw_args},
+            },
+        })
+        assert parse_pre_tool_use(text) == PreToolUseInput(
+            "ag3", None, "create_pull_request", None, "題名", "本文", is_mcp=True
+        )
+
+    @pytest.mark.parametrize(
+        ("args", "expected_name"),
+        [
+            ({}, None),
+            ({"ToolName": 123, "Arguments": "not json"}, None),
+            ({"ToolName": "create_pull_request", "Arguments": "[1]"}, "create_pull_request"),
+            ({"ToolName": "create_pull_request", "Arguments": 42}, "create_pull_request"),
+        ],
+    )
+    def test_antigravity_call_mcp_tool_malformed(self, args: dict[str, object], expected_name: str | None) -> None:
+        text = json.dumps({"conversationId": "ag4", "toolCall": {"name": "call_mcp_tool", "args": args}})
+        assert parse_pre_tool_use(text) == PreToolUseInput("ag4", None, expected_name, None, None, None, is_mcp=True)
 
     @pytest.mark.parametrize("text", ["", "not json", "[]", "{}"])
     def test_empty(self, text: str) -> None:

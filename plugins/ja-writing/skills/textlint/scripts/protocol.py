@@ -22,6 +22,7 @@ _HOST_BY_NAME: dict[str, Host] = {
 _ANTIGRAVITY_PATH_KEYS = ("Path", "TargetFile", "file_path", "path")
 _PRE_TOOL_SESSION_KEYS = ("session_id", "conversation_id", "conversationId")
 _ANTIGRAVITY_COMMAND_KEYS = ("CommandLine", "command")
+_ANTIGRAVITY_MCP_TOOL_KEYS = ("ToolName", "toolName")
 
 
 def parse_host(args: Sequence[str]) -> Host:
@@ -87,12 +88,26 @@ def _first_string_field(fields: JsonObject, keys: tuple[str, ...]) -> str | None
     return None
 
 
+def _has_error(value: JsonValue) -> bool:
+    return bool(value.strip()) if isinstance(value, str) else bool(value)
+
+
+def _mcp_arguments(fields: JsonObject) -> JsonObject:
+    raw = fields.get("Arguments")
+    if raw is None:
+        raw = fields.get("arguments")
+    if isinstance(raw, str):
+        return parse_object(raw) or {}
+    return as_object(raw) or {}
+
+
 @dataclass(frozen=True)
 class ToolUseInput:
     cwd: str | None
     file_path: str | None
     command: str | None
     workspace_dir: str | None = None
+    has_error: bool = False
 
 
 def parse_tool_use(text: str) -> ToolUseInput | None:
@@ -115,6 +130,7 @@ def parse_tool_use(text: str) -> ToolUseInput | None:
         file_path=file_path,
         command=command if isinstance(command, str) else None,
         workspace_dir=workspace_dir,
+        has_error=_has_error(payload.get("error")),
     )
 
 
@@ -127,6 +143,7 @@ class PreToolUseInput:
     title: str | None
     body: str | None
     workspace_dir: str | None = None
+    is_mcp: bool = False
 
 
 def parse_pre_tool_use(text: str) -> PreToolUseInput | None:
@@ -136,14 +153,20 @@ def parse_pre_tool_use(text: str) -> PreToolUseInput | None:
     tool_input = as_object(payload.get("tool_input")) or {}
     tool_call = as_object(payload.get("toolCall")) or {}
     tool_call_args = as_object(tool_call.get("args")) or {}
+    tool_name = string(payload, "tool_name") or string(tool_call, "name")
+    is_mcp = tool_name == "call_mcp_tool"
+    if is_mcp:
+        tool_name = _first_string_field(tool_call_args, _ANTIGRAVITY_MCP_TOOL_KEYS)
+        tool_call_args = _mcp_arguments(tool_call_args)
     return PreToolUseInput(
         session_id=_first_string_field(payload, _PRE_TOOL_SESSION_KEYS),
         cwd=string(payload, "cwd"),
-        tool_name=string(payload, "tool_name") or string(tool_call, "name"),
+        tool_name=tool_name,
         command=string(tool_input, "command") or _first_string_field(tool_call_args, _ANTIGRAVITY_COMMAND_KEYS),
         title=string(tool_input, "title") or string(tool_call_args, "title"),
         body=string(tool_input, "body") or string(tool_call_args, "body"),
         workspace_dir=_first_string(payload.get("workspace_roots")) or _first_string(payload.get("workspacePaths")),
+        is_mcp=is_mcp,
     )
 
 
@@ -247,8 +270,8 @@ class CursorFollowupOutput(TypedDict):
     followup_message: str
 
 
-class CursorPreToolUseOutput(TypedDict):
-    permission: Literal["allow", "deny"]
+class CursorPreToolUseDenial(TypedDict):
+    permission: Literal["deny"]
     agent_message: str
 
 
@@ -279,7 +302,7 @@ class AntigravityContinueOutput(TypedDict):
 
 
 SessionStartPayload: TypeAlias = Union[SessionStartOutput, CursorContextOutput, AntigravitySessionStartOutput]
-PreToolUsePayload: TypeAlias = Union[PreToolUseOutput, CursorPreToolUseOutput, AntigravityPreToolUseDenial]
+PreToolUsePayload: TypeAlias = Union[PreToolUseOutput, CursorPreToolUseDenial, AntigravityPreToolUseDenial]
 PostToolUsePayload: TypeAlias = Union[
     BlockOutput, PostToolUseContextOutput, CursorContextOutput, AntigravityPostToolUseOutput
 ]
