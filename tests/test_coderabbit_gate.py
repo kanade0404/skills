@@ -67,12 +67,15 @@ def thread(  # ruff: ignore[too-many-parameters] - スレッドの形を組み�
     *,
     resolved: bool = False,
     body: str = "**Minor** · **Fix the thing please.**",
-    last_author: str = "coderabbitai",
+    last_author: str = "",
     last_body: str = "",
     line: int | None = 3,
     first_author: str = "coderabbitai",
+    commit: str | None = HEAD,
 ) -> dict[str, object]:
+    # last_author が空なら返信の無いスレッドで、最初と最後が同じコメントになる。
     first = comment(10, body, first_author)
+    last = comment(11, last_body, last_author) if last_author else first
     return {
         "id": thread_id,
         "isResolved": resolved,
@@ -80,8 +83,8 @@ def thread(  # ruff: ignore[too-many-parameters] - スレッドの形を組み�
         "path": "a.py",
         "line": line,
         "originalLine": 7,
-        "first": {"nodes": [first]},
-        "last": {"nodes": [{**comment(11, last_body, last_author)}]},
+        "first": {"nodes": [{**first, "originalCommit": {"oid": commit} if commit else None}]},
+        "last": {"nodes": [last]},
     }
 
 
@@ -404,6 +407,81 @@ class TestThreads:
         assert items(evaluate(github), "unresolved_threads")[0]["title"] == "plain note"
 
 
+class TestThreadState:
+    BOT: ClassVar[str] = "coderabbitai"
+    OWNER: ClassVar[str] = "kanade0404"
+    PENDING_CI: ClassVar[list[dict[str, object]]] = [check("lint", status="in_progress", conclusion=None)]
+
+    @pytest.mark.parametrize(
+        ("item", "reviewed", "state", "verdict"),
+        [
+            pytest.param(thread("T"), True, "needs_action", gate.ACTION_NEEDED, id="untouched"),
+            pytest.param(
+                thread("T", last_author=OWNER), True, "awaiting_coderabbit", gate.WAITING, id="a-trusted-reply"
+            ),
+            pytest.param(thread("T", commit=OTHER), False, "awaiting_coderabbit", gate.WAITING, id="b-pushed"),
+            pytest.param(
+                thread("T", commit=OTHER, last_author=BOT),
+                False,
+                "awaiting_coderabbit",
+                gate.WAITING,
+                id="b-pushed-after-bot-reply",
+            ),
+            pytest.param(thread("T", commit=OTHER), True, "left_open", gate.ACTION_NEEDED, id="c-reviewed-push"),
+            pytest.param(thread("T", last_author=BOT), True, "left_open", gate.ACTION_NEEDED, id="d-bot-reply"),
+            pytest.param(
+                thread("T", commit=OTHER, last_author="someone"),
+                True,
+                "needs_action",
+                gate.ACTION_NEEDED,
+                id="outsider-reply",
+            ),
+            pytest.param(
+                thread("T", first_author="reviewer", last_author=OWNER, commit=OTHER),
+                True,
+                "needs_action",
+                gate.ACTION_NEEDED,
+                id="other-reviewer",
+            ),
+            pytest.param(thread("T", commit=None), False, "needs_action", gate.ACTION_NEEDED, id="no-original-commit"),
+            pytest.param(
+                thread("T", commit=None, last_author=BOT),
+                False,
+                "left_open",
+                gate.WAITING,
+                id="no-original-commit-bot-reply",
+            ),
+        ],
+    )
+    def test_state(self, *, item: dict[str, object], reviewed: bool, state: str, verdict: str) -> None:
+        github = FakeGitHub(threads=[item], reviews=[HEAD_REVIEW] if reviewed else [], check_runs=GREEN_CI)
+        result = evaluate(github)
+        assert [t["state"] for t in items(result, "unresolved_threads")] == [state]
+        assert result["verdict"] == verdict
+
+    def test_query_asks_for_the_original_commit(self) -> None:
+        # 偽の GitHub はクエリの項目を見ないので、取り忘れをここで確かめる。
+        assert "originalCommit { oid }" in gate.THREADS_QUERY
+
+    def test_needs_action_wins_over_awaiting(self) -> None:
+        threads = [thread("T1"), thread("T2", last_author=self.OWNER), thread("T3", last_author=self.OWNER)]
+        result = evaluate(FakeGitHub(threads=threads, reviews=[HEAD_REVIEW], check_runs=GREEN_CI))
+        assert result["verdict"] == gate.ACTION_NEEDED
+        assert "対応していないレビュースレッドが 1 件ある" in reasons(result)
+        assert "CodeRabbit の反応を待っているスレッドが 2 件ある" in reasons(result)
+
+    def test_left_open_waits_for_pending_ci(self) -> None:
+        left_open = [thread("T", last_author=self.BOT)]
+        result = evaluate(FakeGitHub(threads=left_open, reviews=[HEAD_REVIEW], check_runs=self.PENDING_CI))
+        assert result["verdict"] == gate.WAITING
+        assert "CodeRabbit が開いたままにしたスレッドが 1 件ある" in reasons(result)
+
+    def test_left_open_waits_for_other_threads(self) -> None:
+        threads = [thread("T1", last_author=self.BOT), thread("T2", last_author=self.OWNER)]
+        result = evaluate(FakeGitHub(threads=threads, reviews=[HEAD_REVIEW], check_runs=GREEN_CI))
+        assert result["verdict"] == gate.WAITING
+
+
 class TestBodyFindings:
     def test_outside_diff_in_caution_block(self) -> None:
         # #186 の古い形式。行番号の指定が引用の記号 > をまたいで折り返している。
@@ -677,6 +755,14 @@ class TestPoll:
         result = gate.poll(Sequenced([FakeGitHub(check_runs=GREEN_CI)]), TARGET, WAIT, clock.sleep, clock)
         assert result["verdict"] == gate.WAITING
         assert result["polls"] == 4
+        assert "100 秒" in reasons(result)
+
+    def test_times_out_while_awaiting_coderabbit(self) -> None:
+        clock = Clock()
+        replied = [thread("T1", last_author="kanade0404")]
+        runner = Sequenced([FakeGitHub(threads=replied, reviews=[HEAD_REVIEW], check_runs=GREEN_CI)])
+        result = gate.poll(runner, TARGET, WAIT, clock.sleep, clock)
+        assert (result["verdict"], result["polls"]) == (gate.WAITING, 4)
         assert "100 秒" in reasons(result)
 
     def test_single_shot_does_not_wait(self) -> None:
