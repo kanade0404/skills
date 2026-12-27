@@ -24,8 +24,7 @@ from handoff_tasks import BULK, SEGMENTS, TASK, recall_prompt, write_dependency,
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
-REPO = Path(__file__).resolve().parents[2]
-PLUGIN = REPO / "plugins" / "productivity"
+PLUGIN = Path(__file__).resolve().parents[1]
 HOOK_FILES = tuple(PLUGIN / name for name in ("hooks/hooks.json", "scripts/compact_handoff.py"))
 TASK_FILES = tuple(Path(__file__).with_name(name) for name in ("handoff_tasks.py", "handoff_grades.py"))
 KEPT_VARIABLES = frozenset({
@@ -239,9 +238,11 @@ def evaluate(options: Options, env: Mapping[str, str]) -> int:
 
 
 def parse_options(argv: Sequence[str]) -> Options:
-    parser = argparse.ArgumentParser(prog="run.sh", description="compact をまたぐ引き継ぎを、ハーネスの有無で比べる")
+    parser = argparse.ArgumentParser(
+        prog="handoff_eval.py", description="compact をまたぐ引き継ぎを、ハーネスの有無で比べる"
+    )
     _ = parser.add_argument("--id", default="default", help="実行の名前。同じ名前なら、済んだ試行を飛ばす")
-    _ = parser.add_argument("--out", help="出力先(既定は .verify-evidence/compact-handoff/<id>)")
+    _ = parser.add_argument("--out", help="出力先(既定は、今のディレクトリの .verify-evidence/compact-handoff/<id>)")
     _ = parser.add_argument("--model", default="haiku", help="既定: %(default)s")
     _ = parser.add_argument("--runs", type=int, default=5, help="条件ごとの回数(既定: %(default)s)")
     _ = parser.add_argument("--conditions", default=",".join(CONDITIONS), help="既定: %(default)s")
@@ -256,7 +257,7 @@ def parse_options(argv: Sequence[str]) -> Options:
     if runs < 1 or jobs < 1 or not set(conditions) <= set(CONDITIONS):
         parser.error("--runs と --jobs は 1 以上、--conditions は off と on から選ぶ")
     return Options(
-        out=Path(given["out"] or REPO / ".verify-evidence" / "compact-handoff" / given["id"]).resolve(),
+        out=Path(given["out"] or Path(".verify-evidence") / "compact-handoff" / given["id"]).resolve(),
         model=given["model"],
         runs=runs,
         conditions=conditions,
