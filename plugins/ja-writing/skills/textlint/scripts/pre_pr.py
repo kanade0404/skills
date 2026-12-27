@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 from post_edit import KANA, REPORTED_SEVERITIES
 from pr_submission import BODY, TITLE, Submission, find_submissions
 from pr_words import HOW_TO_FIX, find_words, in_bot_section, text_before, unify_line_breaks
-from protocol import PreToolUseInput, PreToolUseOutput, parse_pre_tool_use
+from protocol import parse_host, parse_pre_tool_use
 from textlint_runner import (
     SKILL_ROOT,
     Document,
@@ -28,6 +28,8 @@ from textlint_runner import (
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
     from typing import Literal
+
+    from protocol import Host, PreToolUseInput, PreToolUsePayload
 
 # hooks.json の timeout(120 秒)で止められると何も伝えられないので、それより早く検査を打ち切る。
 TIME_LIMIT_S = 100.0
@@ -210,32 +212,54 @@ def _unreadable_note(sides: str, *, denied: bool) -> str:
     )
 
 
-def _context(*notes: str) -> str:
-    output: PreToolUseOutput = {
-        "hookSpecificOutput": {
-            "hookEventName": "PreToolUse",
-            "additionalContext": "\n\n".join(note for note in notes if note),
-        }
-    }
+def _context(*notes: str, host: Host) -> str:
+    if host == "antigravity":
+        return ""
+    text = "\n\n".join(note for note in notes if note)
+    output: PreToolUsePayload = (
+        {"permission": "allow", "agent_message": text}
+        if host == "cursor"
+        else {"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": text}}
+    )
     return json.dumps(output, ensure_ascii=False)
 
 
-def _deny(*notes: str) -> str:
-    output: PreToolUseOutput = {
-        "hookSpecificOutput": {
-            "hookEventName": "PreToolUse",
-            "permissionDecision": "deny",
-            "permissionDecisionReason": "\n\n".join(note for note in notes if note),
+def _deny(*notes: str, host: Host) -> str:
+    text = "\n\n".join(note for note in notes if note)
+    output: PreToolUsePayload
+    if host == "cursor":
+        output = {"permission": "deny", "agent_message": text}
+    elif host == "antigravity":
+        output = {"decision": "deny", "reason": text}
+    else:
+        output = {
+            "hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "deny",
+                "permissionDecisionReason": text,
+            }
         }
-    }
     return json.dumps(output, ensure_ascii=False)
 
 
-def _project_dir(tool_use: PreToolUseInput, env: Mapping[str, str]) -> Path:
+def _project_dir(tool_use: PreToolUseInput, env: Mapping[str, str], host: Host) -> Path:
+    if host == "cursor":
+        return Path(env.get("CURSOR_PROJECT_DIR") or tool_use.workspace_dir or tool_use.cwd or Path.cwd())
+    if host == "antigravity":
+        return Path(tool_use.cwd or tool_use.workspace_dir or Path.cwd())
+    if host == "codex":
+        return Path(tool_use.cwd or Path.cwd())
     return Path(env.get("CLAUDE_PROJECT_DIR") or tool_use.cwd or Path.cwd())
 
 
-def _check(tool_use: PreToolUseInput, submissions: Sequence[Submission], mode: str, env: Mapping[str, str]) -> str:
+def _check(
+    tool_use: PreToolUseInput,
+    submissions: Sequence[Submission],
+    mode: str,
+    env: Mapping[str, str],
+    *,
+    host: Host,
+) -> str:
     session_id = tool_use.session_id
     sides = "と".join(side for side in (TITLE, BODY) if any(side in item.unreadable for item in submissions))
 
@@ -245,7 +269,7 @@ def _check(tool_use: PreToolUseInput, submissions: Sequence[Submission], mode: s
 
     key = digest(submissions)
     resent = session_id is not None and already_denied(session_id, key, env)
-    findings = inspect(submissions, _project_dir(tool_use, env), env, resent=resent)
+    findings = inspect(submissions, _project_dir(tool_use, env, host), env, resent=resent)
     described = _describe(findings) if findings.words or findings.others else ""
     errors = "\n".join(findings.errors)
     failure = f"{_PARTLY_CHECKED if described else _NOT_CHECKED}\n{errors}" if errors else ""
@@ -256,23 +280,23 @@ def _check(tool_use: PreToolUseInput, submissions: Sequence[Submission], mode: s
         if findings.words or resendable or blind:
             # 読めない側があれば、同じ文面の再送ではなく、読める形での送り直しを求める。
             resend = "" if not resendable or blind else _RESEND_AFTER_WORDS if findings.words else _RESEND
-            return _deny(described, resend, failure, _unreadable_note(sides, denied=blind) if sides else "")
+            return _deny(described, resend, failure, _unreadable_note(sides, denied=blind) if sides else "", host=host)
     note = _unreadable_note(sides, denied=False) if sides else ""
-    return _context(described, failure, note) if described or failure or note else ""
+    return _context(described, failure, note, host=host) if described or failure or note else ""
 
 
-def run(stdin_text: str, env: Mapping[str, str]) -> str:
+def run(stdin_text: str, env: Mapping[str, str], host: Host = "claude") -> str:
     mode = env.get("TEXTLINT_PR_MODE") or env.get("CLAUDE_PLUGIN_OPTION_PR_MODE") or "block"
     tool_use = parse_pre_tool_use(stdin_text)
-    if mode == "off" or tool_use is None:
+    if mode == "off" or (mode == "warn" and host == "antigravity") or tool_use is None:
         return ""
     submissions = find_submissions(tool_use, env.get("HOME") or str(Path.home()))
-    return _check(tool_use, submissions, mode, env) if submissions else ""
+    return _check(tool_use, submissions, mode, env, host=host) if submissions else ""
 
 
 def main() -> Literal[0]:
     # textlint が動かないことも文脈で伝えるので、標準エラーには何も書かない。
-    _ = sys.stdout.write(run(sys.stdin.read(), os.environ))
+    _ = sys.stdout.write(run(sys.stdin.read(), os.environ, host=parse_host(sys.argv[1:])))
     return 0
 
 

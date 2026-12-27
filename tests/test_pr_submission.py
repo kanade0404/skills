@@ -298,9 +298,19 @@ def tool_use(tool_name: str | None, **fields: str) -> PreToolUseInput:
 
 
 class TestFindSubmissions:
-    def test_bash(self) -> None:
-        assert find_submissions(tool_use("Bash", command="gh pr edit 1 -t a"), "/") == [Submission("a")]
-        assert find_submissions(tool_use("Bash"), "/") == []
+    @pytest.mark.parametrize("name", ["Bash", "Shell", "run_command"])
+    def test_shell_tools(self, name: str, cwd: Path) -> None:
+        entry = PreToolUseInput(
+            session_id=None,
+            cwd=None,
+            tool_name=name,
+            command="gh pr edit 1 -F b.md",
+            title=None,
+            body=None,
+            workspace_dir=str(cwd),
+        )
+        assert find_submissions(entry, "/") == [Submission(body="本文です。\n")]
+        assert find_submissions(tool_use(name), "/") == []
 
     @pytest.mark.parametrize(
         "name", ["mcp__github__create_pull_request", "mcp__plugin_x_my-server__update_pull_request"]

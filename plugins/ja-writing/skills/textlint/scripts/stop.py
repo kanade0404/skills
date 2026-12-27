@@ -7,12 +7,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from post_edit import KANA, REPORTED_SEVERITIES
-from protocol import BlockOutput, StopInput, SystemMessageOutput, TranscriptEntry, parse_stop, parse_transcript_line
+from protocol import parse_host, parse_stop, parse_transcript_line
 from textlint_runner import CHAT_CONFIG, Document, TextlintError, lint_documents, load_config
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
     from typing import Literal
+
+    from protocol import Host, StopInput, StopPayload, TranscriptEntry
 
 _NOTHING = ("", "")
 _SHOWN_MESSAGES = 5
@@ -42,25 +44,45 @@ def answer_text(stop_input: StopInput) -> str:
         return ""
 
 
-def build_output(lines: list[str], mode: str) -> BlockOutput | SystemMessageOutput:
-    if mode == "block":
-        reason = (
-            f"直前の答えに textlint の指摘が {len(lines)} 件あります。\n"
-            + "\n".join(lines)
-            + "\n\n指摘された箇所を直した答えを、短く書き直してください。"
+def _block_reason(lines: list[str]) -> str:
+    return (
+        f"直前の答えに textlint の指摘が {len(lines)} 件あります。\n"
+        + "\n".join(lines)
+        + "\n\n指摘された箇所を直した答えを、短く書き直してください。"
+    )
+
+
+def _disabled(mode: str, host: Host) -> bool:
+    return mode == "off" or (mode != "block" and host in {"cursor", "antigravity"})
+
+
+def _should_skip(stop_input: StopInput, host: Host) -> bool:
+    if host == "cursor":
+        return stop_input.loop_count > 0 or (stop_input.status is not None and stop_input.status != "completed")
+    if host == "antigravity":
+        return stop_input.continuation_active or (
+            stop_input.termination_reason is not None and stop_input.termination_reason != "NO_TOOL_CALL"
         )
-        return {"decision": "block", "reason": reason}
+    return stop_input.stop_hook_active
+
+
+def build_output(lines: list[str], mode: str, host: Host = "claude") -> StopPayload:
+    if host == "cursor":
+        return {"followup_message": _block_reason(lines)}
+    if host == "antigravity":
+        return {"decision": "continue", "reason": _block_reason(lines)}
+    if mode == "block":
+        return {"decision": "block", "reason": _block_reason(lines)}
     shown = lines[:_SHOWN_MESSAGES]
     rest = len(lines) - len(shown)
     summary = "\n".join(shown) + (f"\nほか {rest} 件" if rest else "")
     return {"systemMessage": f"textlint: 答えに {len(lines)} 件の指摘\n{summary}"}
 
 
-def run(stdin_text: str, env: Mapping[str, str]) -> tuple[str, str]:
+def run(stdin_text: str, env: Mapping[str, str], host: Host = "claude") -> tuple[str, str]:
     mode = env.get("TEXTLINT_STOP_MODE") or env.get("CLAUDE_PLUGIN_OPTION_STOP_MODE") or "notify"
     stop_input = parse_stop(stdin_text)
-    # stop_hook_active が真なのは、block で書き直させたあとの Stop。
-    if mode == "off" or stop_input is None or stop_input.stop_hook_active:
+    if _disabled(mode, host) or stop_input is None or _should_skip(stop_input, host):
         return _NOTHING
     text = answer_text(stop_input)
     if not KANA.search(text):
@@ -77,11 +99,11 @@ def run(stdin_text: str, env: Mapping[str, str]) -> tuple[str, str]:
     ]
     if not lines:
         return _NOTHING
-    return json.dumps(build_output(lines, mode), ensure_ascii=False), ""
+    return json.dumps(build_output(lines, mode, host), ensure_ascii=False), ""
 
 
 def main() -> Literal[0]:
-    stdout, stderr = run(sys.stdin.read(), os.environ)
+    stdout, stderr = run(sys.stdin.read(), os.environ, host=parse_host(sys.argv[1:]))
     _ = sys.stdout.write(stdout)
     _ = sys.stderr.write(stderr)
     return 0

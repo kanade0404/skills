@@ -25,6 +25,7 @@ codex plugin add productivity@kanade0404-skills
 codex plugin add pstack@kanade0404-skills
 ```
 
+- Codex 向けのマニフェストは `.agents/plugins/marketplace.json` と各プラグインの `.codex-plugin/plugin.json` に置いている。`ja-writing` のフックは `hooks/codex/hooks.json` を参照する
 - `ja-writing` のフックは、`/hooks` で確認して信頼するまで動かない
 - pstack の 2 つのサブエージェントは使えない
 - pstack のスキルの多くは、利用者が呼んだときだけ動くように `disable-model-invocation` を指定している。Codex はこの指定を解釈しないので、指示がなくても呼ばれることがある
@@ -39,19 +40,20 @@ git -C cursor-plugins checkout <sha>
 agy plugin install ./cursor-plugins/harness/pstack/claude-code
 ```
 
-`<sha>` には、`.claude-plugin/marketplace.json` に書いた pstack の `sha` を入れる。`ja-writing` のフックは入出力の形式が Antigravity と違うので働かず、使えるのはスキルだけになる。
+`<sha>` には、`.claude-plugin/marketplace.json` に書いた pstack の `sha` を入れる。`ja-writing` には Antigravity 向けのマニフェスト（`.antigravity-plugin/plugin.json`）とプラグイン直下の `hooks.json` を置いている。ワークスペース全体で使うなら、clone したリポジトリの `plugins` ディレクトリを `.agents/plugins.json` の `entries` に登録してもよい。
 
 ### 確かめた範囲
 
 | ツール | 確かめたこと | 確かめていないこと |
 | --- | --- | --- |
 | Claude Code 2.1.358 | `productivity` を入れると pstack も入り、60 スキルと 2 つのサブエージェントが認識される | claude.ai の画面からの追加 |
-| Codex 0.180.0 | 3 つのプラグインが入り、pstack の 60 スキルが認識される | スキルを実行したときの動作 |
-| Antigravity | 公式の文書と CLI の変更履歴に、上の手順に当たる機能の記載がある | 導入を含む実際の動作すべて |
+| Codex 0.180.0 | 3 つのプラグインが入り、pstack の 60 スキルが認識される | スキルとフックを実行したときの動作 |
+| Antigravity | `agy plugin validate` でのマニフェストと `hooks.json` の検証、公式文書での手順確認 | 実機での導入とフックの実行 |
+| Cursor | マニフェストと `hooks/cursor/hooks.json` の入出力テスト | 実機での導入とフックの実行 |
 
 ### Cursor
 
-Cursor には、プラグインとしてスキルを入れる。Customize の From GitHub Repository で `kanade0404/skills` を取り込み、プラグインを選んで入れる。Cursor 向けのマニフェストは `.cursor-plugin/` にあり、フックは含めていない。textlint のスキルを使うなら、作業するリポジトリの環境に Python 3.9 以上と bun 1.3 以上を用意する。
+Cursor には、Customize の From GitHub Repository で `kanade0404/skills` を取り込み、プラグインを選んで入れる。Cursor 向けのマニフェストは `.cursor-plugin/` にあり、`ja-writing` では `hooks/cursor/hooks.json` をフックとして参照する。`productivity` にはフックを含めていない。textlint を使うなら、作業するリポジトリの環境に Python 3.9 以上と bun 1.3 以上を用意する。
 
 プラグインで入れたスキルがクラウドエージェントに届くかは、まだ確かめていない。届かなければ、スキルを同期される `~/.cursor/skills/` にコピーで入れ、Settings → Agents → Context and Tools の Sync Skills for Cloud Agents を有効にする。
 
@@ -91,7 +93,12 @@ textlint には次のルールを同梱している。フィルタは comments �
 
 ### フック
 
-Claude Code と Codex では、次のフックが動く。括弧の中は Claude Code のプラグイン設定の名前。
+Claude Code・Codex・Cursor・Antigravity の 4 つでフックが動く。設定ファイルは次の場所に置いている。
+
+- Claude Code: `hooks/hooks.json`
+- Codex: `hooks/codex/hooks.json`
+- Cursor: `hooks/cursor/hooks.json`
+- Antigravity: `hooks.json`
 
 | フック | 内容 | 切り替え |
 | --- | --- | --- |
@@ -100,9 +107,16 @@ Claude Code と Codex では、次のフックが動く。括弧の中は Claude
 | PreToolUse | PR の題名と本文を、送る前に検査する。指摘があれば送信を止める | `TEXTLINT_PR_MODE`（`pr_mode`）: `block`・`warn`・`off` |
 | Stop | ターンの最後の答えを検査する。既定では利用者にだけ表示する | `TEXTLINT_STOP_MODE`（`stop_mode`）: `notify`・`block`・`off` |
 
-かなを含まない本文は検査しない。規約は数百トークンで、セッションの開始、`/clear`、compact のたびに1回だけ入る。
+括弧の中は Claude Code のプラグイン設定（`userConfig`）の名前。Codex・Cursor・Antigravity では環境変数を使う。かなを含まない本文は検査しない。規約は数百トークンで、セッションの開始、`/clear`、compact のたびに 1 回だけ入る。
 
-PreToolUse は、`gh pr create`、`gh pr edit`、`gh api` での `pulls` への POST と PATCH を検査する。MCP ツールは `create_pull_request` と `update_pull_request` を検査する。GraphQL での送信と、`bash -c` やスクリプトの中からの送信は見つけられない。見るのは送る文面だけなので、本文だけを編集するとき、今の題名に残る言葉は指摘しない。止めたあとに同じ文面を同じセッションで再送すると、誤検知とみなして通す。ただし、辞書 `config/pr-words.yml` にある使わない言葉は、再送しても止める。変数や `--fill` を使うなどして送られる中身を読めないときは、一度止めて、読める形での送り直しを求める。同じコマンドをもう一度送れば、検査していないと伝えて通す。textlint を動かせないときも、そう伝えて通す。Codex でも同じ形の入出力で動くはずだが、実機では確かめていない。Cursor では動かない。
+PreToolUse は、`gh pr create`、`gh pr edit`、`gh api` での `pulls` への POST と PATCH を検査する。MCP ツールは `create_pull_request` と `update_pull_request` を検査する。GraphQL での送信と、`bash -c` やスクリプトの中からの送信は見つけられない。見るのは送る文面だけなので、本文だけを編集するとき、今の題名に残る言葉は指摘しない。止めたあとに同じ文面を同じセッションで再送すると、誤検知とみなして通す。ただし、辞書 `config/pr-words.yml` にある使わない言葉は、再送しても止める。変数や `--fill` を使うなどして送られる中身を読めないときは、一度止めて、読める形での送り直しを求める。同じコマンドをもう一度送れば、検査していないと伝えて通す。textlint を動かせないときも、そう伝えて通す。
+
+エージェントごとの違いをまとめる。
+
+- Cursor のイベント名は `sessionStart`・`preToolUse`・`postToolUse`・`stop` を使う
+- `PreToolUse` の対象シェルツールは、Claude Code と Codex が `Bash`、Cursor が `Shell`、Antigravity が `run_command` になる。Cursor は `permission`（`deny` または `allow`）と `agent_message` を返す。Antigravity は送信を止める場合、`decision: "deny"` および `reason` を返す。止めずに文脈だけを渡す仕組みがないため、`warn` モードや非ブロッキングの通知では何も出さない
+- `PostToolUse` は、Claude Code と Codex なら `block` モードで修正を求め、`warn` モードなら文脈へ渡す。Cursor の `postToolUse` は `additional_context` を返す。Antigravity の `PostToolUse` は、指摘があるときだけ `overwriteResult` でツール結果を置き換える。Cursor・Antigravity では `block` と `warn` の差はない
+- Claude Code と Codex の `Stop` は、既定（`notify`）で利用者だけに表示し、`block` モードなら 1 回まで書き直させる。Cursor と Antigravity には利用者だけの通知がない。そのため `notify` モードでは何も出さず、`block` モードのときだけ 1 回まで再応答を促す
 
 ### 設定ファイル
 
@@ -128,7 +142,7 @@ PreToolUse は、`gh pr create`、`gh pr edit`、`gh api` での `pulls` への 
 
 設計、実装、検証を厳密に進めるための、Lauren Tan のスキルとサブエージェント。普段は `/pstack:poteto-mode <作業>` から始める。どのスキルを使うか迷ったら `/pstack:poteto-help` で聞く。
 
-このリポジトリに pstack のファイルは置いていない。`.claude-plugin/marketplace.json` に[cursor/plugins](https://github.com/cursor/plugins/tree/main/harness/pstack/claude-code)（MIT）への参照だけを書き、Claude Code と Codex は入れるときに上流から取得する。取得するコミットは `sha` で固定しているので、上流の変更は自動では入らない。Antigravity はこの marketplace を読まないので、同じコミットを手で取得する。バージョンを上げるときは、新しいコミットの内容を見直してから `sha` を書き換える。
+このリポジトリに pstack のファイルは置いていない。`.claude-plugin/marketplace.json` と `.agents/plugins/marketplace.json` に[cursor/plugins](https://github.com/cursor/plugins/tree/main/harness/pstack/claude-code)（MIT）への参照だけを書く。Claude Code と Codex は入れるときに上流から取得する。取得するコミットは `sha` で固定しているので、上流の変更は自動では入らない。Antigravity はこの marketplace を読まないので、同じコミットを手で取得する。バージョンを上げるときは、新しいコミットの内容を見直してから `sha` を書き換える。
 
 参照先は、上流が Claude Code 用に生成したツリー。上流に Codex 用と Antigravity 用はないので、どちらにもこれを入れる。Cursor の一覧には載せていないので、Cursor では上流の pstack を使う。
 
