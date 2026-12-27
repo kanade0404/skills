@@ -197,4 +197,10 @@ ruff と oxlint で外したルールは、それぞれ `pyproject.toml` と `.o
 tools/pr_text_eval/run.sh --id first --model sonnet --runs 5
 ```
 
+compact をまたぐ引き継ぎの効果は、`tools/compact_handoff_eval/run.sh` で測る。ログイン済みの Claude Code をヘッドレスで動かし、本物の compact を何度も起こしてから、ハーネスの有無で、会話の内容の再現率と指示を守った作業を比べる。結果は `.verify-evidence/compact-handoff/` に残る。
+
+```
+tools/compact_handoff_eval/run.sh --id first
+```
+
 PR のチェックは、`.github/workflows/automerge-gate.yml` の[pkgdeps/automerge-gate](https://github.com/pkgdeps/automerge-gate)で 1 つのチェック `automerge-gate/all-passed` にまとめる。リポジトリが公開でフォークからの PR を受けるので、public モードで動かす。CodeRabbit のチェックはレビューしなくても skipped や neutral で通るので集約から除き、レビューの確認は productivity の `coderabbit-review-gate` で行う。コメントで動く `claude.yml` もコミットの検査ではないので除いている。
