@@ -286,7 +286,7 @@ class TestApi:
         assert one(command, cwd) == Submission(unreadable=(TITLE, BODY))
 
 
-def tool_use(tool_name: str | None, **fields: str) -> PreToolUseInput:
+def tool_use(tool_name: str | None, *, is_mcp: bool = False, **fields: str) -> PreToolUseInput:
     return PreToolUseInput(
         session_id=None,
         cwd=None,
@@ -294,21 +294,79 @@ def tool_use(tool_name: str | None, **fields: str) -> PreToolUseInput:
         command=fields.get("command"),
         title=fields.get("title"),
         body=fields.get("body"),
+        is_mcp=is_mcp,
     )
 
 
 class TestFindSubmissions:
-    def test_bash(self) -> None:
-        assert find_submissions(tool_use("Bash", command="gh pr edit 1 -t a"), "/") == [Submission("a")]
-        assert find_submissions(tool_use("Bash"), "/") == []
+    @pytest.mark.parametrize("name", ["Bash", "Shell", "run_command"])
+    def test_shell_tools(self, name: str, cwd: Path) -> None:
+        entry = PreToolUseInput(
+            session_id=None,
+            cwd=None,
+            tool_name=name,
+            command="gh pr edit 1 -F b.md",
+            title=None,
+            body=None,
+            workspace_dir=str(cwd),
+        )
+        assert find_submissions(entry, "/") == [Submission(body="本文です。\n")]
+        assert find_submissions(tool_use(name), "/") == []
+
+    @pytest.mark.parametrize("relative", [True, False])
+    def test_shell_working_dir_overrides_cwd(self, cwd: Path, *, relative: bool) -> None:
+        sub = cwd / "sub"
+        _ = (sub / "b.md").write_text("サブの本文。\n", encoding="utf-8")
+        entry = PreToolUseInput(
+            session_id=None,
+            cwd=str(cwd),
+            tool_name="Shell",
+            command="gh pr create -t title -F b.md",
+            title=None,
+            body=None,
+            working_dir="sub" if relative else str(sub),
+        )
+        assert find_submissions(entry, "/") == [Submission(title="title", body="サブの本文。\n")]
 
     @pytest.mark.parametrize(
-        "name", ["mcp__github__create_pull_request", "mcp__plugin_x_my-server__update_pull_request"]
+        "name",
+        [
+            "mcp__github__create_pull_request",
+            "mcp__plugin_x_my-server__update_pull_request",
+            "MCP:create_pull_request",
+            "MCP:update_pull_request",
+            "mcp_github_create_pull_request",
+            "mcp_my_server_update_pull_request",
+        ],
     )
     def test_mcp(self, name: str) -> None:
         assert find_submissions(tool_use(name, title="a", body="b"), "/") == [Submission("a", "b")]
         assert find_submissions(tool_use(name), "/") == []
 
-    @pytest.mark.parametrize("name", [None, "Write", "mcp__github__get_pull_request", "create_pull_request"])
+    @pytest.mark.parametrize("name", ["create_pull_request", "update_pull_request", "mcp_github_create_pull_request"])
+    def test_wrapped_mcp(self, name: str) -> None:
+        assert find_submissions(tool_use(name, is_mcp=True, title="a", body="b"), "/") == [Submission("a", "b")]
+        assert find_submissions(tool_use(name, is_mcp=True), "/") == []
+
+    @pytest.mark.parametrize("name", [None, "get_pull_request", "create_pull_request_review", "run_command"])
+    def test_wrapped_mcp_ignores_non_pr_tools(self, name: str | None) -> None:
+        assert find_submissions(tool_use(name, is_mcp=True, command="gh pr create -t a -b b", title="a"), "/") == []
+
+    @pytest.mark.parametrize(
+        "name",
+        [
+            None,
+            "Write",
+            "mcp__github__get_pull_request",
+            "mcp_github_get_pull_request",
+            "mcp_github_create_pull_request_review",
+            "mcp_create_pull_request",
+            "mcp__create_pull_request",
+            "mcp__github_create_pull_request",
+            "MCP:get_pull_request",
+            "MCP:create_pull_request_review",
+            "create_pull_request",
+        ],
+    )
     def test_other_tools(self, name: str | None) -> None:
         assert find_submissions(tool_use(name, title="a"), "/") == []

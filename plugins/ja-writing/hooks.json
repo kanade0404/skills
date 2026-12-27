@@ -1,0 +1,42 @@
+{
+  "ja-writing-textlint": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "python3 -B ./skills/textlint/scripts/session_start.py --host antigravity",
+        "timeout": 300
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "^(run_command|call_mcp_tool|(mcp__.+__|mcp_[^_].*_)(create|update)_pull_request)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -B ./skills/textlint/scripts/pre_pr.py --host antigravity",
+            "timeout": 120
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -B ./skills/textlint/scripts/post_edit.py --host antigravity",
+            "timeout": 120
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "python3 -B ./skills/textlint/scripts/stop.py --host antigravity",
+        "timeout": 60
+      }
+    ]
+  }
+}

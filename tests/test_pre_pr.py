@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import json
+import os
 import re
+import sys
 import time
 from typing import TYPE_CHECKING
 
@@ -426,5 +428,242 @@ def test_matcher(name: str, *, matches: bool) -> None:
 
 def test_main(capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
     set_stdin(monkeypatch, "not json")
+    monkeypatch.setattr(sys, "argv", ["pre_pr.py"])
     assert pre_pr.main() == 0
     assert not capsys.readouterr().out
+
+
+class TestMultiHost:
+    def test_codex_deny_and_project_dir(self, tmp_path: Path, env: dict[str, str]) -> None:
+        _ = (tmp_path / ".textlintrc.json").write_text("{", encoding="utf-8")
+        stdin = json.dumps({
+            "session_id": "s",
+            "cwd": str(tmp_path),
+            "tool_name": "Bash",
+            "tool_input": {"command": f"gh pr create -t x -b '{BAD}'"},
+        })
+        output = as_object((parse_object(pre_pr.run(stdin, env, host="codex")) or {}).get("hookSpecificOutput")) or {}
+        assert string(output, "hookEventName") == "PreToolUse"
+        assert "textlint は未実施" in (string(output, "additionalContext") or "")
+
+        clean_stdin = json.dumps({
+            "session_id": "s2",
+            "tool_name": "Bash",
+            "tool_input": {"command": f"gh pr create -t x -b '{BAD}'"},
+        })
+        deny = as_object((parse_object(pre_pr.run(clean_stdin, env, host="codex")) or {}).get("hookSpecificOutput"))
+        assert deny is not None
+        assert string(deny, "permissionDecision") == "deny"
+
+    def test_cursor_deny_and_non_blocking_empty(self, tmp_path: Path, env: dict[str, str]) -> None:
+        stdin = json.dumps({
+            "conversation_id": "c1",
+            "workspace_roots": [str(tmp_path)],
+            "tool_name": "Shell",
+            "tool_input": {"command": f"gh pr create -t x -b '{BAD}'"},
+        })
+        denied = parse_object(pre_pr.run(stdin, env, host="cursor"))
+        assert denied is not None
+        assert string(denied, "permission") == "deny"
+        assert "本文:1:6" in (string(denied, "agent_message") or "")
+        assert not pre_pr.run(stdin, env, host="cursor")
+
+        mcp_stdin = json.dumps({
+            "conversation_id": "c-mcp",
+            "workspace_roots": [str(tmp_path)],
+            "tool_name": "MCP:create_pull_request",
+            "tool_input": {"title": "English", "body": BAD},
+        })
+        mcp_denied = parse_object(pre_pr.run(mcp_stdin, env, host="cursor"))
+        assert mcp_denied is not None
+        assert string(mcp_denied, "permission") == "deny"
+        assert "本文:1:6" in (string(mcp_denied, "agent_message") or "")
+        assert not pre_pr.run(mcp_stdin, env, host="cursor")
+
+        # warn モードおよび非ブロッキング経路では Cursor preToolUse の agent_message が届かないため空を返す。
+        warn_stdin = json.dumps({
+            "conversation_id": "c-warn",
+            "workspace_roots": [str(tmp_path)],
+            "tool_name": "Shell",
+            "tool_input": {"command": f"gh pr create -t x -b '{BAD}'"},
+        })
+        assert not pre_pr.run(warn_stdin, {**env, "TEXTLINT_PR_MODE": "warn"}, host="cursor")
+        no_session = json.dumps({"tool_name": "Shell", "tool_input": {"command": f"gh pr create -t x -b '{BAD}'"}})
+        assert not pre_pr.run(no_session, env, host="cursor")
+
+    def test_cursor_uses_cursor_project_dir(self, tmp_path: Path, env: dict[str, str]) -> None:
+        _ = (tmp_path / ".textlintrc.json").write_text("{", encoding="utf-8")
+        word_stdin = json.dumps({
+            "conversation_id": "c2",
+            "tool_name": "Shell",
+            "tool_input": {"command": "gh pr create -t x -b '定義の写しを置く。'"},
+        })
+        denied = parse_object(pre_pr.run(word_stdin, {**env, "CURSOR_PROJECT_DIR": str(tmp_path)}, host="cursor"))
+        assert denied is not None
+        assert string(denied, "permission") == "deny"
+        assert "ほかの検査は、エラーで動きませんでした" in (string(denied, "agent_message") or "")
+
+        fail_open_stdin = json.dumps({
+            "conversation_id": "c3",
+            "tool_name": "Shell",
+            "tool_input": {"command": f"gh pr create -t x -b '{BAD}'"},
+        })
+        assert not pre_pr.run(fail_open_stdin, {**env, "CURSOR_PROJECT_DIR": str(tmp_path)}, host="cursor")
+
+    def test_cursor_shell_working_directory(self, tmp_path: Path, env: dict[str, str]) -> None:
+        sub = tmp_path / "sub"
+        sub.mkdir()
+        _ = (tmp_path / "b.md").write_text("問題のない本文です。\n", encoding="utf-8")
+        _ = (sub / "b.md").write_text(f"{BAD}\n", encoding="utf-8")
+        stdin = json.dumps({
+            "conversation_id": "c-wd",
+            "cwd": str(tmp_path),
+            "workspace_roots": [str(tmp_path)],
+            "tool_name": "Shell",
+            "tool_input": {"command": "gh pr create -t x -F b.md", "working_directory": str(sub)},
+        })
+        denied = parse_object(pre_pr.run(stdin, env, host="cursor"))
+        assert denied is not None
+        assert string(denied, "permission") == "deny"
+        assert "本文:1:6" in (string(denied, "agent_message") or "")
+
+    def test_antigravity_deny_and_non_blocking_empty(self, tmp_path: Path, env: dict[str, str]) -> None:
+        stdin = json.dumps({
+            "conversationId": "ag1",
+            "workspacePaths": [str(tmp_path)],
+            "toolCall": {
+                "name": "run_command",
+                "args": {"CommandLine": f"gh pr create -t x -b '{BAD}'"},
+            },
+        })
+        denied = parse_object(pre_pr.run(stdin, env, host="antigravity"))
+        assert denied is not None
+        assert string(denied, "decision") == "deny"
+        assert "本文:1:6" in (string(denied, "reason") or "")
+        assert not pre_pr.run(stdin, env, host="antigravity")
+        # warn モードは Antigravity PreToolUse に additionalContext がないため何も出さない。
+        assert not pre_pr.run(stdin, {**env, "TEXTLINT_PR_MODE": "warn"}, host="antigravity")
+        # block モードでも非ブロッキングの通知(セッションなし)は空を返す。
+        no_session = json.dumps({
+            "toolCall": {"name": "run_command", "args": {"CommandLine": f"gh pr create -t x -b '{BAD}'"}}
+        })
+        assert not pre_pr.run(no_session, env, host="antigravity")
+
+    def test_antigravity_mcp_tools(self, tmp_path: Path, env: dict[str, str]) -> None:
+        wrapped_obj = json.dumps({
+            "conversationId": "ag-mcp-1",
+            "workspacePaths": [str(tmp_path)],
+            "toolCall": {
+                "name": "call_mcp_tool",
+                "args": {
+                    "ServerName": "github",
+                    "ToolName": "create_pull_request",
+                    "Arguments": {"title": "English", "body": BAD},
+                },
+            },
+        })
+        denied_obj = parse_object(pre_pr.run(wrapped_obj, env, host="antigravity"))
+        assert denied_obj is not None
+        assert string(denied_obj, "decision") == "deny"
+        assert "本文:1:6" in (string(denied_obj, "reason") or "")
+        assert not pre_pr.run(wrapped_obj, env, host="antigravity")
+
+        wrapped_str = json.dumps({
+            "conversationId": "ag-mcp-2",
+            "workspacePaths": [str(tmp_path)],
+            "toolCall": {
+                "name": "call_mcp_tool",
+                "args": {
+                    "ServerName": "github",
+                    "ToolName": "update_pull_request",
+                    "Arguments": json.dumps({"title": "English", "body": BAD}),
+                },
+            },
+        })
+        denied_str = parse_object(pre_pr.run(wrapped_str, env, host="antigravity"))
+        assert denied_str is not None
+        assert string(denied_str, "decision") == "deny"
+
+        eager = json.dumps({
+            "conversationId": "ag-mcp-3",
+            "workspacePaths": [str(tmp_path)],
+            "toolCall": {
+                "name": "mcp_github_create_pull_request",
+                "args": {"title": "English", "body": BAD},
+            },
+        })
+        denied_eager = parse_object(pre_pr.run(eager, env, host="antigravity"))
+        assert denied_eager is not None
+        assert string(denied_eager, "decision") == "deny"
+
+        unrelated = json.dumps({
+            "conversationId": "ag-mcp-4",
+            "toolCall": {
+                "name": "call_mcp_tool",
+                "args": {"ServerName": "github", "ToolName": "list_issues", "Arguments": {"body": BAD}},
+            },
+        })
+        assert not pre_pr.run(unrelated, env, host="antigravity")
+
+    def test_main_respects_host_flag(
+        self, env: dict[str, str], capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        stdin = json.dumps({
+            "conversationId": "ag-main",
+            "toolCall": {"name": "run_command", "args": {"CommandLine": f"gh pr create -t x -b '{BAD}'"}},
+        })
+        set_stdin(monkeypatch, stdin)
+        monkeypatch.setattr(sys, "argv", ["pre_pr.py", "--host", "antigravity"])
+        monkeypatch.setattr(os, "environ", env)
+        assert pre_pr.main() == 0
+        parsed = parse_object(capsys.readouterr().out)
+        assert parsed is not None
+        assert string(parsed, "decision") == "deny"
+
+    def test_host_hook_manifests(self) -> None:
+        plugin_root = SKILL_ROOT.parent.parent
+
+        codex = parse_object((plugin_root / "hooks" / "codex" / "hooks.json").read_text(encoding="utf-8")) or {}
+        (codex_group,) = objects((as_object(codex["hooks"]) or {})["PreToolUse"])
+        (codex_hook,) = objects(codex_group["hooks"])
+        assert (
+            string(codex_hook, "command")
+            == 'python3 -B "${PLUGIN_ROOT}/skills/textlint/scripts/pre_pr.py" --host codex'
+        )
+        assert (integer(codex_hook, "timeout") or 0) - 15 >= pre_pr.TIME_LIMIT_S
+        assert re.search(string(codex_group, "matcher") or "", "Bash") is not None
+        assert re.search(string(codex_group, "matcher") or "", "mcp__github__create_pull_request") is not None
+
+        cursor = parse_object((plugin_root / "hooks" / "cursor" / "hooks.json").read_text(encoding="utf-8")) or {}
+        (cursor_hook,) = objects((as_object(cursor["hooks"]) or {})["preToolUse"])
+        cursor_matcher = string(cursor_hook, "matcher") or ""
+        assert string(cursor_hook, "command") == "python3 -B ./skills/textlint/scripts/pre_pr.py --host cursor"
+        assert (integer(cursor_hook, "timeout") or 0) - 15 >= pre_pr.TIME_LIMIT_S
+        for name in ("Shell", "MCP:create_pull_request", "MCP:update_pull_request", "mcp__github__update_pull_request"):
+            assert re.search(cursor_matcher, name) is not None
+        for name in ("ShellOutput", "MCP:create_pull_request_review", "MCP:get_pull_request", "create_pull_request"):
+            assert re.search(cursor_matcher, name) is None
+
+        antigravity = parse_object((plugin_root / "hooks.json").read_text(encoding="utf-8")) or {}
+        (ag_group,) = objects((as_object(antigravity["ja-writing-textlint"]) or {})["PreToolUse"])
+        (ag_hook,) = objects(ag_group["hooks"])
+        ag_matcher = string(ag_group, "matcher") or ""
+        assert string(ag_hook, "command") == "python3 -B ./skills/textlint/scripts/pre_pr.py --host antigravity"
+        assert (integer(ag_hook, "timeout") or 0) - 15 >= pre_pr.TIME_LIMIT_S
+        for name in (
+            "run_command",
+            "call_mcp_tool",
+            "mcp_github_create_pull_request",
+            "mcp_my_server_update_pull_request",
+            "mcp__github__create_pull_request",
+        ):
+            assert re.search(ag_matcher, name) is not None
+        for name in (
+            "command_status",
+            "call_mcp_tool_extra",
+            "mcp_github_get_pull_request",
+            "mcp_github_create_pull_request_review",
+            "mcp_create_pull_request",
+            "create_pull_request",
+        ):
+            assert re.search(ag_matcher, name) is None

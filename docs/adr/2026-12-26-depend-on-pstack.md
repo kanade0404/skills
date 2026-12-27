@@ -15,7 +15,7 @@
 
 ## 決定
 
-- この marketplace に pstack を載せる。ファイルは置かず、cursor/plugins への参照を `git-subdir` で書き、コミットを `sha` で固定する
+- この marketplace に pstack を載せる。ファイルは置かず、cursor/plugins への参照を `git-subdir` で書き、コミットを `sha` で固定する。Codex 向けの `.agents/plugins/marketplace.json` にも同じ `git-subdir` 参照を載せる
 - `productivity` の Claude Code 用の `plugin.json` で、`dependencies` に pstack を書く。Cursor 用と Antigravity 用のマニフェストには書かない
 - Codex と Antigravity でも、上流が Claude Code 用に生成した pstack を使う。Codex はこの marketplace から、Antigravity は同じコミットを checkout したディレクトリから、利用者が別に入れる
 - `ja-writing` と `productivity` に、Antigravity 用のマニフェストを足す
@@ -34,7 +34,7 @@
 
 - pstack のファイルをこのリポジトリに置く: 200 近いファイルが増え、取り込む道具と検査の除外も要る。`sha` で固定すれば上流の変更は自動では入らないので採らない
 - 依存を書かず、README で pstack も入れるように案内する: 入れ忘れても `productivity` は読み込まれ、スキルを使う段階まで気づけないので採らない
-- Codex 専用の marketplace を足す: Codex は `.claude-plugin/marketplace.json` を読み、`sha` の固定にも従うので採らない
+- Codex 向けの marketplace に pstack を載せない: `.agents/plugins/marketplace.json` から入れたときに pstack を参照できなくなる。そのため `.claude-plugin/marketplace.json` と同じ `git-subdir` 参照および `sha` を載せ、整合性をテストで守る
 
 ## 戻し方
 
@@ -46,7 +46,7 @@
 
 marketplace からも pstack を外すなら、続けて次の 3 つを直す。
 
-- `.claude-plugin/marketplace.json` から pstack の項目を消す
+- `.claude-plugin/marketplace.json` と `.agents/plugins/marketplace.json` から pstack の項目を消す
 - `tests/test_manifests.py` の `NOT_IN_CURSOR` を空にする
 - README の pstack の入れ方を、cursor/plugins から直接入れる手順に変え、使うコミットの `sha` も README に書く
 

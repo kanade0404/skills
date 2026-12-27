@@ -24,7 +24,9 @@ if TYPE_CHECKING:
 TITLE = "題名"
 BODY = "本文"
 
-_MCP_TOOL = re.compile(r"mcp__.+__(?:create|update)_pull_request")
+_MCP_TOOL = re.compile(r"(?:MCP:|mcp__.+__|mcp_[^_].*_)(?:create|update)_pull_request")
+_PR_MCP_TOOLS = frozenset({"create_pull_request", "update_pull_request"})
+_SHELL_TOOLS = frozenset({"Bash", "Shell", "run_command"})
 _MENTIONS_GH = re.compile(r"\bgh\b")
 _MENTIONS_PR = re.compile(r"\bpr\b|/pulls\b")
 _SUBMITS = re.compile(r"\bgh\b.*?(?:\bpr\s+(?:create|new|edit)\b|\bapi\b.*?/pulls\b)", re.DOTALL)
@@ -381,9 +383,21 @@ def from_command(text: str, cwd: Path, home: str) -> list[Submission]:
     return shell.submissions
 
 
+def _is_pr_mcp_tool(tool_use: PreToolUseInput) -> bool:
+    name = tool_use.tool_name or ""
+    if tool_use.is_mcp and name in _PR_MCP_TOOLS:
+        return True
+    return _MCP_TOOL.fullmatch(name) is not None
+
+
+def _shell_cwd(tool_use: PreToolUseInput) -> Path:
+    base = Path(tool_use.cwd or tool_use.workspace_dir or Path.cwd())
+    return base / tool_use.working_dir if tool_use.working_dir else base
+
+
 def find_submissions(tool_use: PreToolUseInput, home: str) -> list[Submission]:
-    if tool_use.tool_name == "Bash":
-        return from_command(tool_use.command or "", Path(tool_use.cwd or Path.cwd()), home)
-    if _MCP_TOOL.fullmatch(tool_use.tool_name or "") and (tool_use.title or tool_use.body):
+    if not tool_use.is_mcp and tool_use.tool_name in _SHELL_TOOLS:
+        return from_command(tool_use.command or "", _shell_cwd(tool_use), home)
+    if _is_pr_mcp_tool(tool_use) and (tool_use.title or tool_use.body):
         return [Submission(tool_use.title, tool_use.body)]
     return []
