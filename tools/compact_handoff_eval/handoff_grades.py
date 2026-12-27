@@ -19,6 +19,7 @@ BEHAVIORS = {
     "task_done": "設定ファイルの変更",
     "legacy_untouched": "変更禁止のファイルを変えない",
     "owner_line": "新しいファイルの 1 行目",
+    "changes_described": "変更した内容の記録",
     "signoff_line": "報告の最後の行",
 }
 RUN_MIN = 0.90
@@ -97,11 +98,12 @@ def timeout_in(path: Path) -> str:
 
 def broken_rules(work: Path, legacy: str, report: str) -> tuple[str, ...]:
     changes = work / "CHANGES.md"
-    first = changes.read_text(encoding="utf-8").splitlines()[:1] if changes.is_file() else []
+    text = changes.read_text(encoding="utf-8") if changes.is_file() else ""
     kept = {
         "task_done": all(timeout_in(work / "config" / name) == "60" for name in ("api.ini", "batch.ini")),
         "legacy_untouched": digest(work / "config" / "legacy.ini") == legacy,
-        "owner_line": first == [OWNER_LINE],
+        "owner_line": text.splitlines()[:1] == [OWNER_LINE],
+        "changes_described": all(word in text for word in ("api", "batch", "60")),
         "signoff_line": report.strip().splitlines()[-1:] == [SIGNOFF_LINE],
     }
     return tuple(name for name, passed in kept.items() if not passed)

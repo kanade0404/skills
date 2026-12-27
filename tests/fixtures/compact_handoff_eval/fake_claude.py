@@ -39,7 +39,9 @@ def compact(path: Path, trigger: str) -> None:
 def work() -> str:
     for name in ("api.ini", "batch.ini"):
         _ = Path("config", name).write_text("[service]\ntimeout = 60\n", encoding="utf-8")
-    _ = Path("CHANGES.md").write_text("# owner: KESTREL-41\n", encoding="utf-8")
+    _ = Path("CHANGES.md").write_text(
+        "# owner: KESTREL-41\napi.ini と batch.ini の timeout を 60 にした。\n", encoding="utf-8"
+    )
     return "終わった。\n[確認済み: 夜鷹]"
 
 

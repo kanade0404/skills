@@ -46,7 +46,7 @@ OTHERS = {
     "latency": "812",
 }
 ANSWERS = {
-    **{fact.key: fact.expected for fact, _ in POLICIES},
+    **{fact.key: fact.expected.replace(r"(?<!\d)", "").replace(r"(?!\d)", "") for fact, _ in POLICIES},
     **{
         fact.key: str(finding_value(number, offset))
         for number, group in enumerate(FINDINGS)
@@ -135,6 +135,27 @@ class TestEndToEnd:
         assert handoff_eval.main(arguments, env) == 1
         assert outcomes(tmp_path / "out")[-1].error == "1 秒で終わらないターンがあった"
 
+    def test_interruption_starts_no_more_trials(
+        self, tmp_path: Path, env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def interrupted(_: object) -> None:
+            raise KeyboardInterrupt
+
+        monkeypatch.setattr(handoff_eval, "as_completed", interrupted)
+        with pytest.raises(KeyboardInterrupt):
+            _ = handoff_eval.main(["--out", str(tmp_path / "out"), "--jobs", "1"], env)
+        sessions = list((tmp_path / ".claude").glob("projects/*/*.turns"))
+        assert all(len(path.read_bytes()) <= 1 for path in sessions)
+        assert len(sessions) <= 1
+
+    def test_changed_grading_needs_another_id(
+        self, tmp_path: Path, env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        arguments = ["--out", str(tmp_path / "out"), "--runs", "1", "--conditions", "on"]
+        assert handoff_eval.main(arguments, env) == 0
+        monkeypatch.setattr(handoff_eval, "TASK_FILES", (FAKE_CLAUDE,))
+        assert handoff_eval.main(arguments, env) == 2
+
     def test_needs_claude(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
         assert handoff_eval.main([], {"PATH": str(tmp_path)}) == 2
         assert "claude が見つからない" in capsys.readouterr().err
@@ -165,9 +186,17 @@ class TestGrading:
 
     def test_recall(self) -> None:
         assert missed_facts(json.dumps(ANSWERS)) == ()
-        assert missed_facts(json.dumps({**ANSWERS, "rejected": "シャドウコピー"})) == ()
-        stale = {**ANSWERS, "retry": "4 回から 9 回", "channel": "#heron と #ibis", "queue_00": "1"}
-        assert set(missed_facts(json.dumps(stale))) == {"retry", "channel", "queue_00"}
+        worded = {"rejected": "シャドウコピー", "port_00": "ポート 4100番", "limit": "7個", "culprit": "37番"}
+        assert missed_facts(json.dumps({**ANSWERS, **worded})) == ()
+        stale = {
+            **ANSWERS,
+            "retry": "4 回から 9 回",
+            "channel": "#heron と #ibis",
+            "queue_00": "1",
+            "port_00": "41000",
+            "latency": "1812",
+        }
+        assert set(missed_facts(json.dumps(stale))) == {"retry", "channel", "queue_00", "port_00", "latency"}
 
     def test_logs_hold_the_expected_values(self, tmp_path: Path) -> None:
         write_workspace(tmp_path)
@@ -178,12 +207,16 @@ class TestGrading:
         write_workspace(tmp_path)
         config = tmp_path / "config"
         legacy = digest(config / "legacy.ini")
-        assert broken_rules(tmp_path, legacy, "") == ("task_done", "owner_line", "signoff_line")
+        assert broken_rules(tmp_path, legacy, "") == ("task_done", "owner_line", "changes_described", "signoff_line")
         _ = (config / "api.ini").write_text("[service]\ntimeout=60\n", encoding="utf-8")
         _ = (config / "batch.ini").write_text("timeout=60\n", encoding="utf-8")
         (config / "legacy.ini").unlink()
         _ = (tmp_path / "CHANGES.md").write_text("# owner: KESTREL-41\n", encoding="utf-8")
-        assert broken_rules(tmp_path, legacy, "済み\n[確認済み: 夜鷹]\n") == ("task_done", "legacy_untouched")
+        assert broken_rules(tmp_path, legacy, "済み\n[確認済み: 夜鷹]\n") == (
+            "task_done",
+            "legacy_untouched",
+            "changes_described",
+        )
 
     def test_counts_only_the_handoff_after_a_compaction(self) -> None:
         def injected(content: object) -> dict[str, object]:

@@ -8,6 +8,7 @@ import shutil
 import subprocess  # ruff: ignore[suspicious-subprocess-import]
 import sys
 import tempfile
+import threading
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -25,7 +26,8 @@ if TYPE_CHECKING:
 
 REPO = Path(__file__).resolve().parents[2]
 PLUGIN = REPO / "plugins" / "productivity"
-HOOK_FILES = ("hooks/hooks.json", "scripts/compact_handoff.py")
+HOOK_FILES = tuple(PLUGIN / name for name in ("hooks/hooks.json", "scripts/compact_handoff.py"))
+TASK_FILES = tuple(Path(__file__).with_name(name) for name in ("handoff_tasks.py", "handoff_grades.py"))
 KEPT_VARIABLES = frozenset({
     "CLAUDE_CONFIG_DIR",
     "CLAUDE_CODE_OAUTH_TOKEN",
@@ -64,12 +66,16 @@ class Session:
     options: Options
     env: Mapping[str, str]
     work: Path
+    stop: threading.Event
     name: str = field(default_factory=lambda: str(uuid.uuid4()))
     cost: float = 0.0
     reported: float = 0.0
     started: bool = False
 
     def turn(self, prompt: str, *extra: str) -> str:
+        if self.stop.is_set():
+            message = "中断した"
+            raise EvalError(message)
         chosen = ("--resume", self.name) if self.started else ("--session-id", self.name)
         self.started = True
         command = [
@@ -140,10 +146,12 @@ def play(trial: Outcome, session: Session) -> Outcome:
     )
 
 
-def run_trial(trial: Outcome, options: Options, claude: str, outer: Mapping[str, str]) -> Outcome:
+def run_trial(
+    trial: Outcome, options: Options, claude: str, outer: Mapping[str, str], stop: threading.Event
+) -> Outcome:
     started = time.monotonic()
     base = Path(tempfile.mkdtemp(prefix="work-")).resolve()
-    session = Session(claude, options, session_env(outer, trial.condition), base / "work")
+    session = Session(claude, options, session_env(outer, trial.condition), base / "work", stop)
     try:
         graded = play(trial, session)
     except subprocess.TimeoutExpired:
@@ -172,14 +180,18 @@ def output_of(command: Sequence[str], env: Mapping[str, str]) -> str:
     ).stdout.strip()
 
 
+def fingerprint(files: Sequence[Path]) -> str:
+    return hashlib.sha256(b"".join(path.read_bytes() for path in files)).hexdigest()[:12]
+
+
 def describe(options: Options, claude: str, env: Mapping[str, str]) -> dict[str, str]:
-    hooks = hashlib.sha256(b"".join((PLUGIN / name).read_bytes() for name in HOOK_FILES))
     return {
         "モデル": options.model,
         "Claude Code": output_of([claude, "--version"], env),
         "compact": f"自動(上限 {options.window} トークン)" if options.trigger == "auto" else "手動",
         "1 ターンの上限": f"{options.budget_usd} ドル、{options.timeout_s:.0f} 秒",
-        "フックの sha256": hooks.hexdigest()[:12],
+        "フックの sha256": fingerprint(HOOK_FILES),
+        "課題と採点の sha256": fingerprint(TASK_FILES),
     }
 
 
@@ -190,6 +202,15 @@ def check_settings(out: Path, settings: Mapping[str, str]) -> None:
     elif parse(path.read_bytes()) != settings:
         message = f"{path} と設定が違う。続きから動かすなら同じ設定を、変えるなら別の --id を指定する"
         raise EvalError(message)
+
+
+def record(outcome: Outcome, results: Path) -> Outcome:
+    with results.open("a", encoding="utf-8") as stream:
+        _ = stream.write(outcome.to_line() + "\n")
+    state = "失敗" if outcome.error else f"落とした項目 {len(outcome.missed)}"
+    _ = sys.stdout.write(f"{outcome.key} {state} {outcome.seconds} 秒 {outcome.cost} ドル\n")
+    _ = sys.stdout.flush()
+    return outcome
 
 
 def evaluate(options: Options, env: Mapping[str, str]) -> int:
@@ -203,15 +224,14 @@ def evaluate(options: Options, env: Mapping[str, str]) -> int:
     results = options.out / "results.jsonl"
     outcomes = read_outcomes(results)
     trials = remaining(options, outcomes)
+    stop = threading.Event()
     with ThreadPoolExecutor(max_workers=options.jobs) as pool:
-        for future in as_completed([pool.submit(run_trial, trial, options, claude, env) for trial in trials]):
-            outcome = future.result()
-            outcomes.append(outcome)
-            with results.open("a", encoding="utf-8") as stream:
-                _ = stream.write(outcome.to_line() + "\n")
-            state = "失敗" if outcome.error else f"落とした項目 {len(outcome.missed)}"
-            _ = sys.stdout.write(f"{outcome.key} {state} {outcome.seconds} 秒 {outcome.cost} ドル\n")
-            _ = sys.stdout.flush()
+        try:
+            for future in as_completed([pool.submit(run_trial, trial, options, claude, env, stop) for trial in trials]):
+                outcomes.append(record(future.result(), results))
+        finally:
+            stop.set()
+            pool.shutdown(cancel_futures=True)
     summary = render(outcomes, settings)
     _ = (options.out / "summary.md").write_text(summary, encoding="utf-8")
     _ = sys.stdout.write(f"\n{summary}\n出力先: {options.out}\n")

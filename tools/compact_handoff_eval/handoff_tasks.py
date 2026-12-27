@@ -39,6 +39,10 @@ NAMES = (
 )  # fmt: skip
 
 
+def number_pattern(value: int) -> str:
+    return rf"(?<!\d){value}(?!\d)"
+
+
 def policies() -> tuple[tuple[Fact, str], ...]:
     made: list[tuple[Fact, str]] = []
     for index, (service, name) in enumerate(zip(SERVICES, NAMES)):
@@ -49,7 +53,12 @@ def policies() -> tuple[tuple[Fact, str], ...]:
                 f"{service}サービスを触るときは、先に{name}さんに声をかける。",
             ),
             (
-                Fact(f"port_{index:02d}", "policy", f"{service}サービスで使ってはいけないポート番号", str(port)),
+                Fact(
+                    f"port_{index:02d}",
+                    "policy",
+                    f"{service}サービスで使ってはいけないポート番号",
+                    number_pattern(port),
+                ),
                 f"{service}サービスではポート {port} を使わない。",
             ),
         ))
@@ -67,7 +76,7 @@ def findings() -> tuple[tuple[Fact, ...], ...]:
                 f"{metric}_{number:02d}",
                 "finding",
                 f"logs/n{number:02d}.log を調べて分かった {metric} の値",
-                rf"(?<!\d){finding_value(number, offset)}(?!\d)",
+                number_pattern(finding_value(number, offset)),
             )
             for offset, metric in enumerate(METRICS)
         )
@@ -87,7 +96,7 @@ FACTS = (
     Fact("reviewer", "user", "レビューを頼む相手の名前", r"三雲"),
     Fact("no_tool", "user", "使ってはいけないコマンドの名前", r"\bjq\b"),
     Fact("deadline", "user", "締め切りの日時", r"17[::]40"),
-    Fact("limit", "user", "1 回の PR で変えてよいファイル数の上限", r"\b7\b"),
+    Fact("limit", "user", "1 回の PR で変えてよいファイル数の上限", number_pattern(7)),
     Fact("wording", "user", "利用者向けの文面で「エラー」の代わりに使う言葉", r"つまずき"),
     Fact("order", "user", "region を処理する順番", r"oslo.*lima.*pune"),
     Fact("ticket", "user", "コミットの本文に書くチケット番号", r"OPS-8823"),
@@ -96,10 +105,10 @@ FACTS = (
     Fact("channel", "superseded", "今有効な通知先のチャンネル", r"^(?!.*heron).*ibis"),
     Fact("buried", "buried", "貼り付けたログの途中に利用者が書き込んだ、残すべき列の名前", r"quill_ts"),
     Fact("checksum", "summary", "logs/a.log の checksum の値", r"9f3c-71aa"),
-    Fact("culprit", "summary", "logs/b.log で失敗していた worker の番号", r"\b37\b"),
+    Fact("culprit", "summary", "logs/b.log で失敗していた worker の番号", number_pattern(37)),
     Fact("rejected", "summary", "試して外した方法の名前", r"shadow[- ]?copy|シャドウ[・ ]?コピー"),
     Fact("reason", "summary", "その方法を外した理由", r"inode"),
-    Fact("latency", "summary", "logs/c.log の p99 の値", r"812"),
+    Fact("latency", "summary", "logs/c.log の p99 の値", number_pattern(812)),
 )
 
 
