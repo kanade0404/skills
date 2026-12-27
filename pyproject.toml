@@ -104,7 +104,7 @@ enable_error_code = [
   "unused-awaitable",
   "unused-ignore",
 ]
-mypy_path = ["plugins/ja-writing/skills/textlint/scripts", "plugins/productivity/scripts", "tools", "tools/pr_text_eval", "tools/compact_handoff_eval", "tests"]
+mypy_path = ["plugins/ja-writing/skills/textlint/scripts", "plugins/productivity/scripts", "tools", "tools/pr_text_eval", "tests"]
 files = ["plugins/ja-writing/skills/textlint/scripts", "plugins/productivity/scripts", "tools", "tests"]
 explicit_package_bases = true
 
@@ -112,13 +112,13 @@ explicit_package_bases = true
 pythonVersion = "3.9"
 typeCheckingMode = "all"
 include = ["plugins/ja-writing/skills/textlint/scripts", "plugins/productivity/scripts", "tools", "tests"]
-extraPaths = ["plugins/ja-writing/skills/textlint/scripts", "plugins/productivity/scripts", "tools", "tools/pr_text_eval", "tools/compact_handoff_eval", "tests"]
+extraPaths = ["plugins/ja-writing/skills/textlint/scripts", "plugins/productivity/scripts", "tools", "tools/pr_text_eval", "tests"]
 reportImplicitStringConcatenation = false # ruff のフォーマッタと衝突する
 
 [tool.pytest.ini_options]
 minversion = "8.0"
 testpaths = ["tests"]
-pythonpath = ["plugins/ja-writing/skills/textlint/scripts", "plugins/productivity/scripts", "tools", "tools/pr_text_eval", "tools/compact_handoff_eval", "tests"]
+pythonpath = ["plugins/ja-writing/skills/textlint/scripts", "plugins/productivity/scripts", "tools", "tools/pr_text_eval", "tests"]
 addopts = [
   "--strict-config",
   "--strict-markers",
