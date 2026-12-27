@@ -2,7 +2,8 @@
 
 判定スクリプト `coderabbit_gate.py` が前提にする CodeRabbit の振る舞いを、出典と一緒にまとめる。
 出典は、CodeRabbit の文書（docs.coderabbit.ai）と、kanade0404/skills の PR #186・#187・#188 を `gh api` で読んだ実データの 2 つに分かれる。
-実データは 2026 年 11 月 3 日に取った。CodeRabbit の出力の形は予告なく変わるので、判定が合わなくなったらここから見直す。
+実データは 2026 年 11 月 3 日に取った。「スレッドの解決」の節だけは、2026 年 12 月 27 日に取った PR #186〜#220 の CodeRabbit のスレッド 93 件による。
+CodeRabbit の出力の形は予告なく変わるので、判定が合わなくなったらここから見直す。
 
 ## チェックの状態
 
@@ -107,7 +108,25 @@ CodeRabbit の指摘には、スレッドにならず、レビュー本文にだ
 id の無い古い形式で「Outside diff range comments (N)」のような見出しだけがあれば、レビュー単位で `review-<レビューの id>` として扱う。
 
 CodeRabbit は、行に付いたコメントが直ったと見ると、本文の末尾に「✅ Addressed in commit dff1782」と書き足す（#188 のコメント 4449318038）。
-スレッドは自分では解決しないので、解決は作者がする。
+この印は、直ったことの証拠にはならない（次の節）。
+
+## スレッドの解決
+
+CodeRabbit は、自分のスレッドを自分で解決することがある。
+判定スクリプトは、エージェントが CodeRabbit のスレッドを解決しない前提で、未解決のスレッドを `state` で分ける。
+
+- 修正を push すると、返信が無くても、元のコメントに「Addressed in commit …」を付けて解決することがある（#217 の r5060990001、#186 の 10 件、#208 の 2 件）。誰が解決したかは API から直接は確かめられず、時刻から推測した。文書は「it may resolve the thread」と書いていて、保証はしていない（[Code review overview](https://docs.coderabbit.ai/guides/code-review-overview)）。
+- 見送りの返信には、了承しても原則としてスレッドを開いたままにする。文書には「it resolves the thread when it can verify the fix, and leaves the thread open when you defer the change」とある（[Chat](https://docs.coderabbit.ai/guide/chat)）。了承だけで終わった例は #217 の r5064091319 と #211 の 6 件にある。
+- 指摘を撤回して解決した例もある（#187 の r4444018171）。
+- 返信への反応は 46 件で見られ、かかった時間は 18〜1276 秒、中央値は 261 秒だった。`--wait` の既定の上限 1800 秒に収まる。
+
+次の 2 つは直った印にならないので、判定に使わない。
+
+- 「Addressed in commit …」の印。付いた数秒後に、CodeRabbit が「解決済みとはしません」と反論した例がある（#217 の r5060989988、#208 の r5060043170）。
+- `isOutdated`。直っていないのに outdated になった例がある（#217 の r5063863496）。逆に、直ったのに outdated にならなかったものが 76 件中 22 件あった。
+
+代わりに、最初と最後のコメントの投稿者、最初のコメントの `originalCommit` と head の違い、head をレビューしたかを見る。
+`originalCommit` が取れなければ、push があったかは判断しない。
 
 ## 本文の指摘に答えたかの追い方
 

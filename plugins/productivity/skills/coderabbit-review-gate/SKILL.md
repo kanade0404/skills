@@ -20,6 +20,7 @@ PR を merge できる状態まで進める手順は、pstack の Babysit プレ
 対応を始める前に `<pstack>/skills/poteto-mode/playbooks/babysit.md` を Read し、レビュースレッドと CI の扱いはそれに従う。
 このスキルは、Babysit に無い CodeRabbit 固有の部分と、conflict の解消を足す。
 食い違うときは Babysit に従い、conflict の解消、レビュー本文の指摘、スレッドの解決、完了の判定だけはこのスキルに従う。
+Babysit や使っているツールの案内にスレッドを解決する手順があっても、CodeRabbit のスレッドは解決しない。
 Babysit は conflict を報告して止まるが、このスキルは下の「完了の条件」を満たすために解消まで進める。
 
 `<pstack>` は、pstack プラグインのルート（`skills/` と `docs/` があるディレクトリ）を指す。
@@ -62,32 +63,64 @@ CI が 1 つも無いリポジトリでは `--allow-no-ci` を付ける。
 | 判定 | 終了コード | 意味 |
 | --- | --- | --- |
 | `READY` | 0 | 下の条件をすべて満たした |
-| `WAITING` | 3 | CodeRabbit のレビュー、CI、merge できるかの計算のどれかを待っている。`reasons` に何を待っているかが書かれる |
-| `ACTION_NEEDED` | 4 | 未解決のスレッドか、答えていないレビュー本文の指摘がある |
+| `WAITING` | 3 | CodeRabbit のレビュー、CI、merge できるかの計算、`awaiting_coderabbit` のスレッドへの反応のどれかを待っている。`reasons` に何を待っているかが書かれる |
+| `ACTION_NEEDED` | 4 | `needs_action` のスレッドか、答えていないレビュー本文の指摘がある。または、待つものが無くなり、`left_open` のスレッドだけが残った |
 | `BLOCKED` | 5 | 自動レビューの停止、レート制限、draft、CI の失敗、conflict のどれかで、手を打たないと進まない |
 | `CLOSED` | 6 | PR が merge か close 済みで、もう対応できない。`analysis_verdict` に、開いていた場合の判定を残す |
 | `ERROR` | 1 | `gh` の呼び出しに失敗したか、引数が正しくない |
 
+`unresolved_threads` の各スレッドには、次の `state` が付く。
+
+| `state` | 意味 |
+| --- | --- |
+| `needs_action` | まだ対応していない。CodeRabbit 以外のレビュアーのスレッドは、返信しても解決するまでこの状態になる |
+| `awaiting_coderabbit` | CodeRabbit のスレッドに返信したか、指摘のあとに push した。CodeRabbit の反応か、head のレビューを待っている |
+| `left_open` | CodeRabbit が返信したか、push 後の head をレビューしたうえで、スレッドを開いたままにした |
+
+書き込める人の返信とエージェントの返信は同じ名義になり、見分けられない。
+そのため、人の返信が最後にある CodeRabbit のスレッドも `awaiting_coderabbit` になる。
+push がどの指摘を直したかも分からない。手を付けていない指摘も、push すれば `awaiting_coderabbit` や `left_open` に変わる。
+
 `READY` になるのは、次をすべて満たしたときだ。
 
 - CodeRabbit が head をレビューした。チェックが skipped でも、head へのレビューが無ければ `READY` にしない。
-- 未解決のレビュースレッドが無い。CodeRabbit 以外のレビュアーのスレッドも数える。
+- 未解決のレビュースレッドが、どの `state` でも残っていない。CodeRabbit 以外のレビュアーのスレッドも数える。
 - レビュー本文にだけある指摘に、すべて答えている。
 - CI が通った。`automerge-gate/all-passed` があれば、その結果を使う。
 - base ブランチと conflict していない。
 
 判定が複数当てはまるときは、`BLOCKED`、`ACTION_NEEDED`、`WAITING` の順に優先する。
+ただし `left_open` のスレッドだけによる `ACTION_NEEDED` は、`WAITING` の後に置く。CI やほかのスレッドへの反応を待ち切ってから返すためだ。
 JSON にはすべての項目が入るので、`BLOCKED` のときも `unresolved_threads` と `body_findings` を見る。
 
 ## 対応の流れ
 
-`READY` になるまで、次を繰り返す。
+`READY` になるか、残ったスレッドの判断を利用者に任せるまで、次を繰り返す。
 
 1. 判定スクリプトを `--wait` で実行する。Babysit が `check` のモードなら、`--wait` を付けずに 1 回だけ実行し、判定結果を報告して終わる。
    このモードでは、どの判定でも手順 2 以降に進まない。`READY` のあとの記録の取り込みと、`BLOCKED` の対処もしない。
-2. `unresolved_threads` と `body_findings` の指摘を、Babysit の手順で 1 件ずつ見分けて直し、まとめて push する。
-3. 下の「返信と解決」の形で返信し、対応したスレッドを解決する。
-4. 1 に戻る。push したら、CodeRabbit が新しい head をレビューするのを待つところから始める。
+2. `needs_action` のスレッドと `body_findings` の指摘を、Babysit の手順で 1 件ずつ見分けて直し、まとめて push する。
+   push の前に、ほかの `state` のスレッドにも手を付けていない指摘が無いかを確かめる。
+3. 下の「返信と解決」の形で答える。
+   - CodeRabbit のスレッドは解決しない。直した指摘は push だけでよく、返信は要らない。見送る指摘は理由を返信する。
+   - CodeRabbit 以外のレビュアーのスレッドは、返信し、対応したものを解決する。
+4. `left_open` のスレッドは、CodeRabbit の返信と現在のコードを読む。
+   - 手を付けていない指摘か、CodeRabbit の反論が正しい指摘は、直すか答える。
+   - 直し終えているか、見送りの理由を変えないなら、そのままにする。残りがこうしたスレッドだけなら、下の「スレッドが残ったとき」に従って手順を終える。
+5. 1 に戻る。push したら、CodeRabbit が新しい head をレビューするのを待つところから始める。
+   返信だけのときも、CodeRabbit の反応を `--wait` で待つ。
+   時間切れで `WAITING` が返り、残りが `awaiting_coderabbit` のスレッドだけなら、手を付けていない指摘が無いことを確かめ、「スレッドが残ったとき」に従って手順を終える。
+
+### スレッドが残ったとき
+
+CodeRabbit は、見送りの返信を了承しても、原則としてスレッドを開いたままにする。
+直した指摘でも、必ず解決するとは限らない。
+残ったスレッドは解決せずに、次を利用者に報告し、解決するかの判断を任せる。
+
+- スレッドの `url`
+- 対応の内容。直したコミットか、見送った理由を書く。
+
+`READY` ではないので、完了とは報告しない。
 
 `READY` になったら、指摘を記録に取り込む。
 同じ指摘を二度受けないように、繰り返す種類を規則に移すためだ。
@@ -140,6 +173,17 @@ gh api repos/<owner>/<repo>/issues/<PR 番号>/comments --input ack.json
 
 `@coderabbitai resume` などのコマンドも、同じ形で PR へのコメントとして書く。
 
+### CodeRabbit のスレッド
+
+CodeRabbit のスレッドは、エージェントが解決しない。解決するのは CodeRabbit 自身だ。
+GraphQL の `resolveReviewThread` も、`@coderabbitai resolve` のコメントも、ほかの API も使わない。
+見送ったスレッドも、直ったと確信したスレッドも同じように扱う。
+CodeRabbit のスレッドかどうかは、`unresolved_threads` の `author` が `coderabbitai` か `coderabbitai[bot]` かで見分ける。
+
+### CodeRabbit 以外のレビュアーのスレッド
+
+ここの手順は、`author` が CodeRabbit ではないスレッドだけに使う。
+
 スレッドは、対応を push してから解決する。
 `thread_id` は GraphQL の変数として渡し、クエリの文字列には入れない。
 
@@ -161,6 +205,7 @@ gh api graphql -f query='mutation($id: ID!) { resolveReviewThread(input: {thread
 判定スクリプトの `READY` は、1 と 2 を満たす。3 については、スレッドと CodeRabbit の本文の指摘までを確かめる。
 スレッドにならないほかのレビュアーのコメントは見ないので、PR のコメント欄を自分で読んで確かめる。
 `gh pr view <PR 番号> --json mergeStateStatus` が `CLEAN` であることも確かめる。
+CodeRabbit のスレッドが開いたまま残ったら、3 を満たしていない。自分で解決して満たしたことにせず、「スレッドが残ったとき」のとおりに報告する。
 満たせないときは、どの条件が満たせないかと、その理由を報告する。
 
 ## automerge-gate との関係
