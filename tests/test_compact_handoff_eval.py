@@ -126,6 +126,15 @@ class TestEndToEnd:
         assert handoff_eval.main(arguments, env) == 0
         assert [bool(item.error) for item in outcomes(tmp_path / "out")] == [True, True, True, False]
 
+    def test_reports_a_turn_that_does_not_finish(self, tmp_path: Path, env: dict[str, str]) -> None:
+        source = FAKE_CLAUDE.read_text(encoding="utf-8")
+        stuck = source.replace('    prompt = option("-p")\n', '    __import__("time").sleep(60)\n')
+        assert stuck != source
+        _ = write_executable(tmp_path / "bin", "claude", stuck)
+        arguments = ["--out", str(tmp_path / "out"), "--runs", "1", "--conditions", "on", "--timeout", "1"]
+        assert handoff_eval.main(arguments, env) == 1
+        assert outcomes(tmp_path / "out")[-1].error == "1 秒で終わらないターンがあった"
+
     def test_needs_claude(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
         assert handoff_eval.main([], {"PATH": str(tmp_path)}) == 2
         assert "claude が見つからない" in capsys.readouterr().err

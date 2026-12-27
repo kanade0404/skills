@@ -146,7 +146,9 @@ def run_trial(trial: Outcome, options: Options, claude: str, outer: Mapping[str,
     session = Session(claude, options, session_env(outer, trial.condition), base / "work")
     try:
         graded = play(trial, session)
-    except (EvalError, OSError, ValueError, subprocess.TimeoutExpired) as error:
+    except subprocess.TimeoutExpired:
+        graded = replace(trial, error=f"{options.timeout_s:.0f} 秒で終わらないターンがあった")
+    except (EvalError, OSError, ValueError) as error:
         graded = replace(trial, error=str(error)[-1200:])
     finally:
         shutil.rmtree(base, ignore_errors=True)
