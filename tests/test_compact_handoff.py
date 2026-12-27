@@ -328,6 +328,14 @@ def test_injection_scales_with_the_context_at_compaction(
     assert constraint in context
 
 
+@pytest.mark.parametrize(("length", "injected"), [(1_024, True), (3_000, False)])
+def test_nothing_is_injected_when_the_path_alone_fills_the_budget(length: int, *, injected: bool) -> None:
+    said = compact_handoff.Statement("発言", 1, "指示" * 2_000, "u")
+    context = compact_handoff.compose(compact_handoff.History([said], 20_000), "/" + "a" * (length - 1))
+    assert bool(context) is injected
+    assert width(context) <= compact_handoff.MIN_BUDGET
+
+
 @pytest.mark.parametrize("offset", [0, 1])
 def test_shrinking_never_splits_a_surrogate_pair(session: Session, offset: int) -> None:
     session.write(user("a" * offset + "😀" * 20_000))

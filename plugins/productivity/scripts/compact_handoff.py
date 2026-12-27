@@ -302,6 +302,8 @@ def compose(history: History, transcript: str) -> str:
     def fits(newest: int, cap: int) -> bool:
         return units(render(statements, transcript, newest, cap)) <= budget
 
+    if not fits(0, MIN_CAP):
+        return ""
     newest = largest(0, len(statements) - 1, lambda count: fits(count, MIN_CAP))
     cap = largest(MIN_CAP, budget, lambda size: fits(newest, size))
     return render(statements, transcript, newest, cap)
@@ -314,9 +316,9 @@ def session_start(payload: bytes) -> str:
             history = read_history(lines)
     except (OSError, ValueError):
         return ""
-    if not history.statements:
+    context = compose(history, transcript) if history.statements else ""
+    if not context:
         return ""
-    context = compose(history, transcript)
     return json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": context}})
 
 
