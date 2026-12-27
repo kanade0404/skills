@@ -67,6 +67,31 @@ def parse_tool_use(text: str) -> ToolUseInput | None:
 
 
 @dataclass(frozen=True)
+class PreToolUseInput:
+    session_id: str | None
+    cwd: str | None
+    tool_name: str | None
+    command: str | None
+    title: str | None
+    body: str | None
+
+
+def parse_pre_tool_use(text: str) -> PreToolUseInput | None:
+    payload = parse_object(text)
+    if not payload:
+        return None
+    tool_input = as_object(payload.get("tool_input")) or {}
+    return PreToolUseInput(
+        session_id=string(payload, "session_id"),
+        cwd=string(payload, "cwd"),
+        tool_name=string(payload, "tool_name"),
+        command=string(tool_input, "command"),
+        title=string(tool_input, "title"),
+        body=string(tool_input, "body"),
+    )
+
+
+@dataclass(frozen=True)
 class StopInput:
     last_assistant_message: str | None
     transcript_path: str | None
@@ -118,6 +143,21 @@ class PostToolUseContext(TypedDict):
 
 class PostToolUseContextOutput(TypedDict):
     hookSpecificOutput: PostToolUseContext
+
+
+class PreToolUseContext(TypedDict):
+    hookEventName: Literal["PreToolUse"]
+    additionalContext: str
+
+
+class PreToolUseDenial(TypedDict):
+    hookEventName: Literal["PreToolUse"]
+    permissionDecision: Literal["deny"]
+    permissionDecisionReason: str
+
+
+class PreToolUseOutput(TypedDict):
+    hookSpecificOutput: PreToolUseContext | PreToolUseDenial
 
 
 class SessionStartContext(TypedDict):

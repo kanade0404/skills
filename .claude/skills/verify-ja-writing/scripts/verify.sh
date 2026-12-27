@@ -250,11 +250,17 @@ cmd_hook() {
       payload=$(jq -cn --arg m "$(< "$FIXTURES/stop-answer.md")" '{hook_event_name:"Stop",stop_hook_active:false,last_assistant_message:$m}')
       script=stop.py
       ;;
-    *) die "hook のイベントは session-start post-edit stop のどれか" ;;
+    pre-pr)
+      # 記録が作業ディレクトリに入るよう、下で XDG_CACHE_HOME を向ける。
+      cp "$FIXTURES/bad.md" "$WS/body.md"
+      payload=$(jq -cn --arg cwd "$WS" --arg s "$RUN_ID" '{session_id:$s,hook_event_name:"PreToolUse",tool_name:"Bash",cwd:$cwd,tool_input:{command:"gh pr create --title Test --body-file body.md"}}')
+      script=pre_pr.py
+      ;;
+    *) die "hook のイベントは session-start post-edit stop pre-pr のどれか" ;;
   esac
   printf '%s\n' "$payload" > "$out/stdin.json"
   local status=0
-  printf '%s' "$payload" | TEXTLINT_SKILL_DEPS_DIR="$DEPS" CLAUDE_PROJECT_DIR="$WS" CLAUDE_PLUGIN_ROOT="$PLUGIN" \
+  printf '%s' "$payload" | XDG_CACHE_HOME="$WORK/cache" TEXTLINT_SKILL_DEPS_DIR="$DEPS" CLAUDE_PROJECT_DIR="$WS" CLAUDE_PLUGIN_ROOT="$PLUGIN" \
     "$PY" -B "$TEXTLINT_SCRIPTS/$script" > "$out/stdout.json" 2> "$out/stderr.log" || status=$?
   echo "$status" > "$out/exit_code"
   echo "fallback hook $event exit=$status stdout:"
