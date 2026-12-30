@@ -1,4 +1,5 @@
 {
   "extends": "./plugins/ja-writing/skills/textlint/tsconfig.json",
-  "include": [".coderabbit.config.ts", "tests/coderabbit_config.test.ts"]
+  "compilerOptions": { "resolveJsonModule": true },
+  "include": [".coderabbit.config.ts", "plugins/ja-writing/opencode/**/*.ts", "tests/*.test.ts"]
 }

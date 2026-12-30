@@ -37,6 +37,7 @@ class TestParseHost:
             (["--host", "codex"], "codex"),
             (["--host", "cursor"], "cursor"),
             (["--host", "antigravity"], "antigravity"),
+            (["--host", "opencode"], "opencode"),
             (["--host=cursor"], "cursor"),
             (["--other", "--host=antigravity"], "antigravity"),
         ],

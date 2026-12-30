@@ -102,6 +102,8 @@ class TestFormatMessages:
         ("cursor", "warn", "additional_context"),
         ("antigravity", "block", "overwriteResult"),
         ("antigravity", "warn", "overwriteResult"),
+        ("opencode", "block", "additional_context"),
+        ("opencode", "warn", "additional_context"),
     ],
 )
 def test_build_output(host: Host, mode: str, key: str) -> None:
@@ -169,6 +171,16 @@ class TestRun:
         assert output is not None
         assert output["decision"] == "block"
         assert "a.md:3:1" in str(output["reason"])
+
+    def test_opencode_uses_cwd_not_claude_env(self, tmp_path: Path, real_env: dict[str, str]) -> None:
+        other = tmp_path / "other"
+        other.mkdir()
+        _ = (tmp_path / "a.md").write_text(AI_LIKE, encoding="utf-8")
+        env = {**real_env, "CLAUDE_PROJECT_DIR": str(other)}
+        stdout, _stderr = post_edit.run(payload(tmp_path, {"file_path": "a.md"}), env, host="opencode")
+        output = parse_object(stdout)
+        assert output is not None
+        assert "a.md:3:1" in str(output["additional_context"])
 
     @pytest.mark.parametrize("mode", ["block", "warn"])
     def test_cursor_emits_additional_context(self, tmp_path: Path, real_env: dict[str, str], mode: str) -> None:
