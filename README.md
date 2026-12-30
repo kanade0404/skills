@@ -1,6 +1,6 @@
 # skills
 
-エージェント向けのプラグインとスキルを置くリポジトリ。Claude Code、Codex、Antigravity、Cursor にはプラグインとして、その他のエージェントにはスキルとして入れる。
+エージェント向けのプラグインとスキルを置くリポジトリ。Claude Code、Codex、Antigravity、Cursor、opencode にはプラグインとして、その他のエージェントにはスキルとして入れる。
 
 ## 入れ方
 
@@ -50,6 +50,7 @@ agy plugin install ./cursor-plugins/harness/pstack/claude-code
 | Codex 0.180.0 | 3 つのプラグインが入り、pstack の 60 スキルが認識される | スキルとフックを実行したときの動作 |
 | Antigravity | `agy plugin validate` でのマニフェストと `hooks.json` の検証、公式文書での手順確認 | 実機での導入とフックの実行 |
 | Cursor | マニフェストと `hooks/cursor/hooks.json` の入出力テスト | 実機での導入とフックの実行 |
+| opencode 2.5.1 | `write` と `edit` のあとに `ja-writing` の検査が動き、指摘がモデルに届く | `patch` のあとの検査の実機での実行 |
 
 ### Cursor
 
@@ -59,6 +60,17 @@ Cursor には、Customize の From GitHub Repository で `kanade0404/skills` を
 
 ```
 npx skills add kanade0404/skills -g -a cursor --copy
+```
+
+### opencode
+
+このリポジトリを clone し、`opencode.jsonc` にそのパスを書く。`plugins` はフックを、`skills` はスキルを読み込む。
+
+```jsonc
+{
+  "plugins": ["~/path/to/skills/plugins/ja-writing"],
+  "skills": ["~/path/to/skills/plugins/ja-writing/skills"]
+}
 ```
 
 ### その他のエージェント
@@ -99,6 +111,8 @@ Claude Code・Codex・Cursor・Antigravity の 4 つでフックが動く。設�
 - Codex: `hooks/codex/hooks.json`
 - Cursor: `hooks/cursor/hooks.json`
 - Antigravity: `hooks.json`
+
+opencode では `opencode/index.ts` が入口になり、表の PostToolUse にあたる検査だけが動く。指摘は、ファイルを書き換えたツールの結果の末尾に足す。`block` と `warn` の差はない。
 
 | フック | 内容 | 切り替え |
 | --- | --- | --- |

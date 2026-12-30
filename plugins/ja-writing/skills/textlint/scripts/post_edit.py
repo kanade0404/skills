@@ -76,7 +76,7 @@ def format_messages(report: Report, project_dir: Path) -> list[str]:
 
 def build_output(lines: list[str], mode: str, host: Host = "claude") -> PostToolUsePayload:
     report = f"textlint の指摘が {len(lines)} 件あります。\n" + "\n".join(lines) + "\n\n" + _INSTRUCTION
-    if host == "cursor":
+    if host in {"cursor", "opencode"}:
         return {"additional_context": report}
     if host == "antigravity":
         return {"overwriteResult": f"ファイルの編集は完了しましたが、{report}"}
@@ -90,7 +90,7 @@ def _project_dir(tool_use: ToolUseInput, env: Mapping[str, str], host: Host) -> 
         return Path(env.get("CURSOR_PROJECT_DIR") or tool_use.workspace_dir or tool_use.cwd or Path.cwd())
     if host == "antigravity":
         return Path(tool_use.cwd or tool_use.workspace_dir or Path.cwd())
-    if host == "codex":
+    if host in {"codex", "opencode"}:
         return Path(tool_use.cwd or Path.cwd())
     return Path(env.get("CLAUDE_PROJECT_DIR") or tool_use.cwd or Path.cwd())
 

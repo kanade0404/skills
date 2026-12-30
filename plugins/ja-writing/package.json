@@ -1,0 +1,9 @@
+{
+  "name": "ja-writing-opencode",
+  "private": true,
+  "description": "opencode がプラグインとして読む入口",
+  "type": "module",
+  "exports": {
+    ".": "./opencode/index.ts"
+  }
+}

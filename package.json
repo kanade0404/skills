@@ -4,7 +4,7 @@
   "description": "リポジトリの設定の型検査とテスト。プラグインには含めない",
   "type": "module",
   "scripts": {
-    "check": "tsc -p . && bun test ./tests/coderabbit_config.test.ts"
+    "check": "tsc -p . && bun test ./tests/coderabbit_config.test.ts ./tests/opencode_plugin.test.ts"
   },
   "devDependencies": {
     "@coderabbitai/config": "5.6.1",

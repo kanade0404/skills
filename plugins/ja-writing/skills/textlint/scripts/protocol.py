@@ -11,13 +11,14 @@ if TYPE_CHECKING:
 
 JsonValue: TypeAlias = Union[str, int, float, bool, "list[JsonValue]", "dict[str, JsonValue]", None]
 JsonObject: TypeAlias = "dict[str, JsonValue]"
-Host: TypeAlias = Literal["claude", "codex", "cursor", "antigravity"]
+Host: TypeAlias = Literal["claude", "codex", "cursor", "antigravity", "opencode"]
 
 _HOST_BY_NAME: dict[str, Host] = {
     "claude": "claude",
     "codex": "codex",
     "cursor": "cursor",
     "antigravity": "antigravity",
+    "opencode": "opencode",
 }
 _ANTIGRAVITY_PATH_KEYS = ("Path", "TargetFile", "file_path", "path")
 _PRE_TOOL_SESSION_KEYS = ("session_id", "conversation_id", "conversationId")
