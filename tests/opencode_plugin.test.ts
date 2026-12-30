@@ -111,6 +111,18 @@ test("時間を過ぎたら、孫プロセスも止める", async () => {
   const input = { cwd: directory, tool_input: { file_path: "a.md" } };
   await expect(runPostEdit(input, 1000)).rejects.toThrow("終わりませんでした");
   const pid = (await Bun.file(path.join(directory, "pid")).text()).trim();
-  const state = Bun.spawnSync(["ps", "-o", "stat=", "-p", pid]).stdout.toString().trim();
-  expect(["", "Z"]).toContain(state.slice(0, 1));
+  const running = () => !["", "Z"].includes(Bun.spawnSync(["ps", "-o", "stat=", "-p", pid]).stdout.toString().slice(0, 1).trim());
+  for (let attempt = 0; attempt < 20 && running(); attempt += 1) {
+    await Bun.sleep(50);
+  }
+  expect(running()).toBe(false);
+});
+
+test("出力を握ったプロセスが別のグループに残っても、時間切れで返す", async () => {
+  const code = "import os, time; os.fork() and os._exit(0); os.setsid(); time.sleep(4)";
+  fakePython(`exec "${Bun.which("python3")}" -c '${code}'`);
+  const input = { cwd: directory, tool_input: { file_path: "a.md" } };
+  const started = performance.now();
+  await expect(runPostEdit(input, 1000)).rejects.toThrow("終わりませんでした");
+  expect(performance.now() - started).toBeLessThan(3000);
 });

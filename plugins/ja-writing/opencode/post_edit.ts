@@ -30,18 +30,31 @@ export function toPostEditInput(tool: string, input: unknown, cwd: string): Post
   return undefined;
 }
 
+function killGroup(pid: number | undefined): void {
+  if (pid === undefined) {
+    return;
+  }
+  try {
+    process.kill(-pid, "SIGKILL");
+  } catch (error) {
+    if (!(error instanceof Error && "code" in error && error.code === "ESRCH")) {
+      console.error(`ja-writing: ${String(error)}`);
+    }
+  }
+}
+
 export async function runPostEdit(input: PostEditInput, timeoutMs = TIMEOUT_MS): Promise<string | undefined> {
   const child = spawn("python3", ["-B", SCRIPT, "--host", "opencode"], {
     cwd: input.cwd,
     detached: true,
     stdio: ["pipe", "pipe", "pipe"],
   });
-  let expired = false;
+  const { promise: expired, reject: expire } = Promise.withResolvers<never>();
   const timer = setTimeout(() => {
-    expired = true;
-    if (child.pid !== undefined) {
-      process.kill(-child.pid, "SIGKILL");
-    }
+    killGroup(child.pid);
+    child.stdout.destroy();
+    child.stderr.destroy();
+    expire(new Error(`textlint の検査が ${timeoutMs} ミリ秒で終わりませんでした`));
   }, timeoutMs);
   const exited = new Promise<number | null>((resolve, reject) => {
     child.once("error", reject);
@@ -50,10 +63,10 @@ export async function runPostEdit(input: PostEditInput, timeoutMs = TIMEOUT_MS):
   child.stdin.on("error", () => undefined);
   child.stdin.end(JSON.stringify(input));
   try {
-    const [stdout, stderr, code] = await Promise.all([text(child.stdout), text(child.stderr), exited]);
-    if (expired) {
-      throw new Error(`textlint の検査が ${timeoutMs} ミリ秒で終わりませんでした`);
-    }
+    const [stdout, stderr, code] = await Promise.race([
+      expired,
+      Promise.all([text(child.stdout), text(child.stderr), exited]),
+    ]);
     if (code !== 0 || stderr !== "") {
       throw new Error(stderr.trim() || `post_edit.py が終了コード ${code} で終わりました`);
     }
