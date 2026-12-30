@@ -24,7 +24,7 @@ jobs:
       pull-requests: read
       actions: read
     steps:
-      - uses: pkgdeps/automerge-gate@e236ff324ef647b5810d1a563739bc8ed9e8caf2 # v5.1.0
+      - uses: pkgdeps/automerge-gate@7d05545a6f3b9cc4301f515b1ca9ffbfe7f7f376 # v5.2.1
         with:
           gate-mode: public
           # CodeRabbit のチェックは除く。skipped と neutral は通るので CodeRabbit がレビューしたかの判定にならず、
